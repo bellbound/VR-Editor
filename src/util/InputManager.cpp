@@ -1,0 +1,266 @@
+#include "InputManager.h"
+#include "../log.h"
+#include <algorithm>
+#include <cmath>
+
+uint64_t InputManager::s_lastButtonState[2] = {0, 0};
+uint64_t InputManager::s_blockedHeldButtons[2] = {0, 0};
+uint32_t InputManager::s_blockedAxes[2] = {0, 0};
+
+InputManager* InputManager::GetSingleton()
+{
+	static InputManager instance;
+	return &instance;
+}
+
+void InputManager::Initialize()
+{
+	if (m_initialized) {
+		spdlog::warn("InputManager already initialized");
+		return;
+	}
+
+	m_hookManager = RequestOpenVRHookManagerObject();
+	if (!m_hookManager) {
+		spdlog::error("Failed to get OpenVRHookManagerAPI - is SkyrimVRTools installed?");
+		m_skyrimVRToolsMissing = true;
+		return;
+	}
+
+	m_vrSystem = m_hookManager->GetVRSystem();
+	if (!m_vrSystem) {
+		spdlog::error("Failed to get IVRSystem from hook manager");
+		return;
+	}
+
+	m_hookManager->RegisterControllerStateCB(&InputManager::OnControllerStateChanged);
+	m_initialized = true;
+
+	spdlog::info("InputManager initialized with raw OpenVR hook API");
+}
+
+void InputManager::Shutdown()
+{
+	if (!m_initialized) {
+		return;
+	}
+
+	if (m_hookManager) {
+		m_hookManager->UnregisterControllerStateCB(&InputManager::OnControllerStateChanged);
+		m_hookManager = nullptr;
+	}
+
+	m_buttonCallbacks.clear();
+	m_axisCallbacks.clear();
+	m_vrSystem = nullptr;
+	m_initialized = false;
+	s_blockedHeldButtons[0] = 0;
+	s_blockedHeldButtons[1] = 0;
+	s_blockedAxes[0] = 0;
+	s_blockedAxes[1] = 0;
+	spdlog::info("InputManager shut down");
+}
+
+InputManager::CallbackId InputManager::AddVrButtonCallback(uint64_t buttonMask, VrButtonCallback callback, int priority)
+{
+	CallbackId id = m_nextCallbackId++;
+
+	// Insert in sorted order by priority (higher priority = earlier in list)
+	auto it = std::find_if(m_buttonCallbacks.begin(), m_buttonCallbacks.end(),
+		[priority](const ButtonCallbackEntry& entry) { return entry.priority < priority; });
+	m_buttonCallbacks.insert(it, {id, buttonMask, std::move(callback), priority});
+
+	spdlog::info("Added VR button callback {} for mask 0x{:X} with priority {}", id, buttonMask, priority);
+	return id;
+}
+
+void InputManager::RemoveVrButtonCallback(CallbackId id)
+{
+	if (id == InvalidCallbackId) {
+		return;
+	}
+
+	auto it = std::find_if(m_buttonCallbacks.begin(), m_buttonCallbacks.end(),
+		[id](const ButtonCallbackEntry& entry) { return entry.id == id; });
+
+	if (it != m_buttonCallbacks.end()) {
+		spdlog::info("Removed VR button callback {} for mask 0x{:X}", id, it->buttonMask);
+		m_buttonCallbacks.erase(it);
+	}
+}
+
+InputManager::CallbackId InputManager::AddVrAxisCallback(uint32_t axisIndex, VrAxisCallback callback, int priority)
+{
+	CallbackId id = m_nextCallbackId++;
+
+	// Insert in sorted order by priority (higher priority = earlier in list)
+	auto it = std::find_if(m_axisCallbacks.begin(), m_axisCallbacks.end(),
+		[priority](const AxisCallbackEntry& entry) { return entry.priority < priority; });
+	m_axisCallbacks.insert(it, {id, axisIndex, std::move(callback), priority});
+
+	spdlog::info("Added VR axis callback {} for axis {} with priority {}", id, axisIndex, priority);
+	return id;
+}
+
+void InputManager::RemoveVrAxisCallback(CallbackId id)
+{
+	if (id == InvalidCallbackId) {
+		return;
+	}
+
+	auto it = std::find_if(m_axisCallbacks.begin(), m_axisCallbacks.end(),
+		[id](const AxisCallbackEntry& entry) { return entry.id == id; });
+
+	if (it != m_axisCallbacks.end()) {
+		spdlog::info("Removed VR axis callback {} for axis {}", id, it->axisIndex);
+		m_axisCallbacks.erase(it);
+	}
+}
+
+uint64_t InputManager::InvokeButtonCallbacks(bool isLeft, bool isReleased, uint64_t changedButtons)
+{
+	uint64_t blockedButtons = 0;
+
+	// IMPORTANT: Make a copy of callbacks before iterating!
+	// Callbacks may register new callbacks (e.g., opening a menu registers its interaction callback).
+	// Modifying m_buttonCallbacks during iteration would invalidate iterators and crash.
+	auto callbacksCopy = m_buttonCallbacks;
+
+	// Iterate through each bit that changed to find individual button IDs
+	for (int buttonId = 0; buttonId < 64; ++buttonId) {
+		uint64_t mask = 1ULL << buttonId;
+		if (changedButtons & mask) {
+			// This button changed - invoke all matching callbacks
+			for (const auto& entry : callbacksCopy) {
+				if (entry.buttonMask & mask) {
+					if (entry.callback(isLeft, isReleased, static_cast<vr::EVRButtonId>(buttonId))) {
+						blockedButtons |= mask;
+					}
+				}
+			}
+		}
+	}
+
+	return blockedButtons;
+}
+
+uint32_t InputManager::InvokeAxisCallbacks(bool isLeft, const vr::VRControllerState_t* state)
+{
+	uint32_t blockedAxes = 0;
+
+	// Make a copy to avoid iterator invalidation
+	auto callbacksCopy = m_axisCallbacks;
+
+	for (uint32_t axisIndex = 0; axisIndex < vr::k_unControllerStateAxisCount; ++axisIndex) {
+		float x = state->rAxis[axisIndex].x;
+		float y = state->rAxis[axisIndex].y;
+
+		// Invoke all callbacks registered for this axis
+		for (const auto& entry : callbacksCopy) {
+			if (entry.axisIndex == axisIndex) {
+				if (entry.callback(isLeft, axisIndex, x, y)) {
+					blockedAxes |= (1u << axisIndex);
+				}
+			}
+		}
+	}
+
+	return blockedAxes;
+}
+
+const char* InputManager::GetButtonName(uint64_t buttonMask)
+{
+	// Common VR controller buttons
+	if (buttonMask & vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu)) return "ApplicationMenu";
+	if (buttonMask & vr::ButtonMaskFromId(vr::k_EButton_Grip)) return "Grip";
+	if (buttonMask & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Touchpad)) return "Touchpad";
+	if (buttonMask & vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger)) return "Trigger";
+	if (buttonMask & vr::ButtonMaskFromId(vr::k_EButton_A)) return "A";
+	if (buttonMask & vr::ButtonMaskFromId(vr::k_EButton_System)) return "System";
+	return "Unknown";
+}
+
+bool InputManager::OnControllerStateChanged(
+	vr::TrackedDeviceIndex_t unControllerDeviceIndex,
+	const vr::VRControllerState_t* pControllerState,
+	uint32_t unControllerStateSize,
+	vr::VRControllerState_t* pOutputControllerState)
+{
+	auto* instance = GetSingleton();
+	if (!instance->m_vrSystem) {
+		return false;
+	}
+
+	vr::TrackedDeviceIndex_t leftController = instance->m_vrSystem->GetTrackedDeviceIndexForControllerRole(
+		vr::ETrackedControllerRole::TrackedControllerRole_LeftHand);
+	vr::TrackedDeviceIndex_t rightController = instance->m_vrSystem->GetTrackedDeviceIndexForControllerRole(
+		vr::ETrackedControllerRole::TrackedControllerRole_RightHand);
+
+	int handIndex = -1;
+	bool isLeft = false;
+
+	if (unControllerDeviceIndex == leftController) {
+		handIndex = 0;
+		isLeft = true;
+	} else if (unControllerDeviceIndex == rightController) {
+		handIndex = 1;
+		isLeft = false;
+	}
+
+	if (handIndex < 0) {
+		return false;  // Unknown device
+	}
+
+	// IMPORTANT: Read from pOutputControllerState, not pControllerState!
+	// Other DLLs (like 3DUI) may have already processed and blocked buttons.
+	// By reading from the output state, we see what's left after their processing.
+	// This prevents us from handling buttons that 3DUI already consumed.
+	uint64_t currentButtons = pOutputControllerState->ulButtonPressed;
+	uint64_t lastButtons = s_lastButtonState[handIndex];
+
+	// Debug: log full state when it changes
+	if (currentButtons != lastButtons) {
+		spdlog::info("[{}] State change: 0x{:X} -> 0x{:X}", isLeft ? "Left" : "Right", lastButtons, currentButtons);
+	}
+
+	// Detect newly pressed buttons (bits that are now 1 but were 0)
+	uint64_t newlyPressed = currentButtons & ~lastButtons;
+	// Detect newly released buttons (bits that were 1 but are now 0)
+	uint64_t newlyReleased = lastButtons & ~currentButtons;
+
+	if (newlyPressed) {
+		spdlog::info("[{}] Button PRESSED: {} (mask: 0x{:X})", isLeft ? "Left" : "Right", GetButtonName(newlyPressed), newlyPressed);
+		uint64_t blocked = instance->InvokeButtonCallbacks(isLeft, false, newlyPressed);
+		s_blockedHeldButtons[handIndex] |= blocked;  // Remember blocked buttons while held
+	}
+
+	if (newlyReleased) {
+		spdlog::info("[{}] Button RELEASED: {} (mask: 0x{:X})", isLeft ? "Left" : "Right", GetButtonName(newlyReleased), newlyReleased);
+		instance->InvokeButtonCallbacks(isLeft, true, newlyReleased);
+		s_blockedHeldButtons[handIndex] &= ~newlyReleased;  // Stop blocking on release
+	}
+
+	// Invoke axis callbacks and track which axes to block
+	// Use pOutputControllerState for the same reason as buttons - see other DLLs' modifications
+	uint32_t axisBlocked = instance->InvokeAxisCallbacks(isLeft, pOutputControllerState);
+	s_blockedAxes[handIndex] = axisBlocked;
+
+	// Block consumed buttons from reaching the game - every frame while held
+	if (s_blockedHeldButtons[handIndex] && pOutputControllerState) {
+		pOutputControllerState->ulButtonPressed &= ~s_blockedHeldButtons[handIndex];
+	}
+
+	// Block consumed axes from reaching the game
+	if (s_blockedAxes[handIndex] && pOutputControllerState) {
+		for (uint32_t i = 0; i < vr::k_unControllerStateAxisCount; ++i) {
+			if (s_blockedAxes[handIndex] & (1u << i)) {
+				pOutputControllerState->rAxis[i].x = 0.0f;
+				pOutputControllerState->rAxis[i].y = 0.0f;
+			}
+		}
+	}
+
+	s_lastButtonState[handIndex] = currentButtons;
+
+	return s_blockedHeldButtons[handIndex] != 0 || s_blockedAxes[handIndex] != 0;
+}

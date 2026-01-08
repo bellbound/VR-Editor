@@ -1,0 +1,63 @@
+#pragma once
+
+#include "BaseObjectSwapperParser.h"
+#include "ChangedObjectRegistry.h"
+#include <unordered_map>
+#include <vector>
+
+namespace Persistence {
+
+// BaseObjectSwapperExporter: Exports changed objects to BOS INI files
+//
+// Purpose:
+// - Called during save game to persist transform changes to INI files
+// - Groups entries by location into separate INI files
+// - Merges with existing INI entries (updating duplicates)
+//
+// Integration:
+// - SaveGameDataManager::OnSave() calls ExportPendingChanges()
+// - ChangedObjectRegistry tracks which objects have pending changes
+//
+// File Format:
+// - One INI file per location: VREditor_{LocationName}_SWAP.ini
+// - Files placed in Data folder for BOS to read
+// - Format: [Transforms] section with absolute position/rotation
+class BaseObjectSwapperExporter {
+public:
+    static BaseObjectSwapperExporter* GetSingleton();
+
+    // Export all pending changes to INI files
+    // Called during save game
+    // Returns number of entries exported
+    size_t ExportPendingChanges();
+
+    // Export a specific set of entries (for testing/manual export)
+    // Returns number of entries exported
+    size_t ExportEntries(const std::vector<std::pair<std::string, const ChangedObjectRuntimeData*>>& entries);
+
+    // Convert NiTransform to BOS format entry
+    // Handles rotation matrix to Euler angles conversion
+    // Also populates metadata (editorId, displayName, pluginName) from the reference
+    static BOSTransformEntry TransformToBOSEntry(const std::string& formKey,
+                                                   const RE::NiTransform& transform,
+                                                   bool isDeleted = false);
+
+    // Populate metadata fields for an entry by looking up the reference
+    static void PopulateEntryMetadata(BOSTransformEntry& entry);
+
+    // Convert NiMatrix3 rotation to Euler angles (degrees)
+    // Returns (pitch, yaw, roll) in degrees
+    static RE::NiPoint3 MatrixToEulerDegrees(const RE::NiMatrix3& matrix);
+
+private:
+    BaseObjectSwapperExporter() = default;
+    ~BaseObjectSwapperExporter() = default;
+    BaseObjectSwapperExporter(const BaseObjectSwapperExporter&) = delete;
+    BaseObjectSwapperExporter& operator=(const BaseObjectSwapperExporter&) = delete;
+
+    // Group entries by location name
+    std::unordered_map<std::string, std::vector<BOSTransformEntry>>
+    GroupEntriesByLocation(const std::vector<std::pair<std::string, const ChangedObjectRuntimeData*>>& entries);
+};
+
+} // namespace Persistence

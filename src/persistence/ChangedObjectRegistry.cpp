@@ -1,0 +1,298 @@
+#include "ChangedObjectRegistry.h"
+#include "FormKeyUtil.h"
+#include "../log.h"
+
+namespace Persistence {
+
+ChangedObjectRegistry* ChangedObjectRegistry::GetSingleton()
+{
+    static ChangedObjectRegistry instance;
+    return &instance;
+}
+
+void ChangedObjectRegistry::RegisterIfNew(RE::TESObjectREFR* ref,
+                                          const RE::NiTransform& originalTransform,
+                                          const Util::ActionId& actionId)
+{
+    if (!ref) {
+        return;
+    }
+
+    std::string formKey = FormKeyUtil::BuildFormKey(ref);
+    if (formKey.empty()) {
+        spdlog::warn("ChangedObjectRegistry: Could not build form key for {:08X} (dynamic form?)",
+            ref->GetFormID());
+        return;
+    }
+
+    std::unique_lock lock(m_mutex);
+
+    // Only register if not already present
+    if (m_entries.contains(formKey)) {
+        spdlog::trace("ChangedObjectRegistry: {} already registered, skipping", formKey);
+        return;
+    }
+
+    ChangedObjectRuntimeData data;
+    data.saveData.formKeyString = formKey;
+    data.saveData.originalTransform = originalTransform;
+    data.saveData.wasDeleted = false;
+    data.saveData.timestamp = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    data.firstChangeActionId = actionId;
+    data.createdThisSession = true;
+
+    m_entries.emplace(formKey, std::move(data));
+
+    spdlog::info("ChangedObjectRegistry: Registered {} (first change: action {}, timestamp: {})",
+        formKey, actionId.Value(), data.saveData.timestamp);
+}
+
+void ChangedObjectRegistry::RegisterDeletedIfNew(RE::TESObjectREFR* ref,
+                                                  RE::FormID baseFormId,
+                                                  const RE::NiTransform& originalTransform,
+                                                  const Util::ActionId& actionId)
+{
+    if (!ref) {
+        return;
+    }
+
+    std::string formKey = FormKeyUtil::BuildFormKey(ref);
+    if (formKey.empty()) {
+        spdlog::warn("ChangedObjectRegistry: Could not build form key for {:08X} (dynamic form?)",
+            ref->GetFormID());
+        return;
+    }
+
+    std::unique_lock lock(m_mutex);
+
+    // Only register if not already present
+    if (m_entries.contains(formKey)) {
+        // Object already tracked - just update the deleted flag
+        auto& existing = m_entries[formKey];
+        existing.saveData.wasDeleted = true;
+
+        // Build base form key if we have a valid base form
+        if (baseFormId != 0) {
+            auto* baseForm = RE::TESForm::LookupByID(baseFormId);
+            if (baseForm) {
+                existing.saveData.baseFormKey = FormKeyUtil::BuildFormKey(baseForm);
+            }
+        }
+
+        spdlog::trace("ChangedObjectRegistry: {} already registered, marked as deleted", formKey);
+        return;
+    }
+
+    ChangedObjectRuntimeData data;
+    data.saveData.formKeyString = formKey;
+    data.saveData.originalTransform = originalTransform;
+    data.saveData.wasDeleted = true;
+    data.saveData.timestamp = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    data.firstChangeActionId = actionId;
+    data.createdThisSession = true;
+
+    // Build base form key if we have a valid base form
+    if (baseFormId != 0) {
+        auto* baseForm = RE::TESForm::LookupByID(baseFormId);
+        if (baseForm) {
+            data.saveData.baseFormKey = FormKeyUtil::BuildFormKey(baseForm);
+        }
+    }
+
+    m_entries.emplace(formKey, std::move(data));
+
+    spdlog::info("ChangedObjectRegistry: Registered deleted {} (base: {}, first change: action {}, timestamp: {})",
+        formKey, data.saveData.baseFormKey, actionId.Value(), data.saveData.timestamp);
+}
+
+void ChangedObjectRegistry::RegisterCreatedObject(RE::TESObjectREFR* ref,
+                                                   RE::FormID baseFormId,
+                                                   const RE::NiTransform& transform,
+                                                   const Util::ActionId& actionId)
+{
+    if (!ref) {
+        return;
+    }
+
+    std::string formKey = FormKeyUtil::BuildFormKey(ref);
+    if (formKey.empty()) {
+        // Created objects are dynamic forms - use FormID directly
+        formKey = fmt::format("0x{:08X}~DYNAMIC", ref->GetFormID());
+        spdlog::info("ChangedObjectRegistry: Using dynamic form key for created object: {}", formKey);
+    }
+
+    std::unique_lock lock(m_mutex);
+
+    // Created objects should never already exist in registry
+    if (m_entries.contains(formKey)) {
+        spdlog::warn("ChangedObjectRegistry: Created object {} already registered (unexpected)", formKey);
+        return;
+    }
+
+    ChangedObjectRuntimeData data;
+    data.saveData.formKeyString = formKey;
+    data.saveData.originalTransform = transform;
+    data.saveData.wasDeleted = false;
+    data.saveData.wasCreated = true;  // Mark as created by this mod
+    data.saveData.timestamp = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    data.firstChangeActionId = actionId;
+    data.createdThisSession = true;
+
+    // Store base form key
+    if (baseFormId != 0) {
+        auto* baseForm = RE::TESForm::LookupByID(baseFormId);
+        if (baseForm) {
+            data.saveData.baseFormKey = FormKeyUtil::BuildFormKey(baseForm);
+        }
+    }
+
+    // Also set current transform for BOS export
+    data.currentTransform = transform;
+    data.hasPendingExportChanges = true;
+
+    m_entries.emplace(formKey, std::move(data));
+
+    spdlog::info("ChangedObjectRegistry: Registered created object {} (base: {}, action {}, timestamp: {})",
+        formKey, data.saveData.baseFormKey, actionId.Value(), data.saveData.timestamp);
+}
+
+void ChangedObjectRegistry::OnActionUndone(const Util::ActionId& undoneActionId)
+{
+    std::unique_lock lock(m_mutex);
+
+    // Find entries that were created by this action AND in this session
+    std::vector<std::string> toRemove;
+
+    for (const auto& [key, data] : m_entries) {
+        if (data.createdThisSession &&
+            data.firstChangeActionId == undoneActionId) {
+            toRemove.push_back(key);
+        }
+    }
+
+    for (const auto& key : toRemove) {
+        m_entries.erase(key);
+        spdlog::info("ChangedObjectRegistry: Removed {} (first-change action undone)", key);
+    }
+
+    if (!toRemove.empty()) {
+        spdlog::trace("ChangedObjectRegistry: Removed {} entries on undo", toRemove.size());
+    }
+}
+
+void ChangedObjectRegistry::UpdateCurrentTransform(const std::string& formKey,
+                                                    const RE::NiTransform& currentTransform,
+                                                    std::string_view locationName)
+{
+    std::unique_lock lock(m_mutex);
+
+    auto it = m_entries.find(formKey);
+    if (it == m_entries.end()) {
+        spdlog::warn("ChangedObjectRegistry: Cannot update transform for unregistered key: {}", formKey);
+        return;
+    }
+
+    it->second.currentTransform = currentTransform;
+    it->second.locationName = std::string(locationName);
+    it->second.hasPendingExportChanges = true;
+
+    spdlog::trace("ChangedObjectRegistry: Updated current transform for {} (location: {})",
+        formKey, locationName);
+}
+
+std::vector<std::pair<std::string, const ChangedObjectRuntimeData*>>
+ChangedObjectRegistry::GetPendingExportEntries() const
+{
+    std::shared_lock lock(m_mutex);
+
+    std::vector<std::pair<std::string, const ChangedObjectRuntimeData*>> pending;
+
+    for (const auto& [key, data] : m_entries) {
+        if (data.hasPendingExportChanges) {
+            pending.emplace_back(key, &data);
+        }
+    }
+
+    spdlog::trace("ChangedObjectRegistry: Found {} entries with pending export changes", pending.size());
+    return pending;
+}
+
+void ChangedObjectRegistry::ClearPendingExportFlags()
+{
+    std::unique_lock lock(m_mutex);
+
+    size_t cleared = 0;
+    for (auto& [key, data] : m_entries) {
+        if (data.hasPendingExportChanges) {
+            data.hasPendingExportChanges = false;
+            cleared++;
+        }
+    }
+
+    spdlog::trace("ChangedObjectRegistry: Cleared pending export flags on {} entries", cleared);
+}
+
+std::optional<ChangedObjectSaveGameData> ChangedObjectRegistry::GetOriginalState(
+    const std::string& formKey) const
+{
+    std::shared_lock lock(m_mutex);
+
+    auto it = m_entries.find(formKey);
+    if (it != m_entries.end()) {
+        return it->second.saveData;
+    }
+    return std::nullopt;
+}
+
+bool ChangedObjectRegistry::Contains(const std::string& formKey) const
+{
+    std::shared_lock lock(m_mutex);
+    return m_entries.contains(formKey);
+}
+
+size_t ChangedObjectRegistry::Count() const
+{
+    std::shared_lock lock(m_mutex);
+    return m_entries.size();
+}
+
+const std::unordered_map<std::string, ChangedObjectRuntimeData>&
+ChangedObjectRegistry::GetAllEntries() const
+{
+    // Note: Caller must ensure thread safety when iterating the returned reference
+    // This is used by SaveGameDataManager during save, which runs on a single thread
+    std::shared_lock lock(m_mutex);
+    return m_entries;
+}
+
+void ChangedObjectRegistry::LoadEntries(std::vector<ChangedObjectSaveGameData>&& entries)
+{
+    std::unique_lock lock(m_mutex);
+
+    size_t loadedCount = entries.size();
+    for (auto& saveData : entries) {
+        // Loaded entries have no runtime link - they are permanent
+        ChangedObjectRuntimeData data;
+        data.saveData = std::move(saveData);
+        data.firstChangeActionId = Util::ActionId();  // Invalid/default ID
+        data.createdThisSession = false;  // Mark as loaded, not session-created
+
+        m_entries.emplace(data.saveData.formKeyString, std::move(data));
+    }
+
+    spdlog::info("ChangedObjectRegistry: Loaded {} entries from save game", loadedCount);
+}
+
+void ChangedObjectRegistry::Clear()
+{
+    std::unique_lock lock(m_mutex);
+
+    size_t count = m_entries.size();
+    m_entries.clear();
+    spdlog::info("ChangedObjectRegistry: Cleared {} entries", count);
+}
+
+} // namespace Persistence

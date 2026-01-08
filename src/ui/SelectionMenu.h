@@ -1,0 +1,763 @@
+#pragma once
+
+#include <RE/Skyrim.h>
+#include <memory>
+#include <string>
+#include <Windows.h>
+#include "../log.h"
+#include "../interfaces/ThreeDUIInterface001.h"
+#include "../EditModeInputManager.h"
+#include "../EditModeManager.h"
+#include "../selection/SelectionState.h"
+#include "../actions/UndoRedoController.h"
+#include "../actions/DeleteHandler.h"
+#include "../actions/SnapToGroundHandler.h"
+#include "../actions/CopyHandler.h"
+#include "../util/VRNodes.h"
+#include "../gallery/GalleryManager.h"
+#include "SelectionMenuHelpers.h"
+#include "openvr.h"
+
+// Selection action types for the menu
+enum class SelectionAction {
+    None,
+    Delete,
+    SnapToGround,
+    Copy
+};
+
+// Context menu states - controls what the context-dependent wheel displays
+enum class ContextMenuState {
+    Hidden,           // No context content (no selection & not browsing gallery)
+    SelectionMode,    // Object selected - snap/copy/delete/save-to-gallery
+    GalleryBrowse     // Browsing gallery - gallery items + back button
+};
+
+// Callback when a selection action is chosen
+typedef void (*SelectionActionCallback)(SelectionAction action);
+
+class SelectionMenu
+{
+public:
+    static SelectionMenu* GetSingleton()
+    {
+        static SelectionMenu instance;
+        return &instance;
+    }
+
+    // Initialize the 3D UI subsystems
+    bool Initialize()
+    {
+        if (m_initialized) {
+            spdlog::warn("SelectionMenu::Initialize - Already initialized");
+            return true;
+        }
+
+        // Get the 3D UI interface - this initializes all subsystems
+        m_api = P3DUI::GetInterface001();
+        if (!m_api) {
+            spdlog::error("SelectionMenu::Initialize - Failed to get 3D UI interface");
+            return false;
+        }
+
+        // Check for interface version compatibility
+        uint32_t interfaceVersion = m_api->GetInterfaceVersion();
+        if (interfaceVersion > P3DUI::P3DUI_INTERFACE_VERSION) {
+            spdlog::warn("SelectionMenu::Initialize - 3DUI interface version {} is newer than expected version {}",
+                interfaceVersion, P3DUI::P3DUI_INTERFACE_VERSION);
+            RE::DebugNotification("[In-Game Patcher] Incompatible 3DUI Version detected");
+            RE::DebugNotification("[In-Game Patcher] Please update to the latest version");
+        }
+
+        spdlog::info("SelectionMenu::Initialize - 3D UI subsystems initialized successfully (version {})", interfaceVersion);
+        m_initialized = true;
+        return true;
+    }
+
+    void Shutdown()
+    {
+        if (m_root) {
+            m_root->SetVisible(false);
+        }
+        m_initialized = false;
+    }
+
+    // Called by EditModeTransitioner when entering edit mode
+    void OnEditModeEnter()
+    {
+        Show();
+    }
+
+    // Called by EditModeTransitioner when exiting edit mode
+    void OnEditModeExit()
+    {
+        // Just hide the menu - don't trigger Exit() again since we're already exiting
+        if (m_root && m_root->IsVisible()) {
+            m_root->SetVisible(false);
+            spdlog::info("SelectionMenu::OnEditModeExit - Menu hidden");
+        }
+    }
+
+    // One-time setup (called lazily on first Show)
+    // Also calculates and sets initial position based on HMD
+    bool SetupMenu()
+    {
+        if (m_root) {
+            return true;  // Already setup
+        }
+
+        if (!m_initialized || !m_api) {
+            spdlog::error("SelectionMenu::SetupMenu - Not initialized");
+            return false;
+        }
+
+        spdlog::info("SelectionMenu::SetupMenu - Creating menu via public API");
+
+        // === Create Root with interaction and event handling ===
+        P3DUI::RootConfig rootConfig = P3DUI::RootConfig::Default("selection_menu_root", "InGamePatcherVR");
+        rootConfig.interactive = true;
+        rootConfig.activationButtonMask = vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger);
+        rootConfig.grabButtonMask = vr::ButtonMaskFromId(vr::k_EButton_Grip);
+        rootConfig.eventCallback = &SelectionMenu::OnEvent;
+
+        m_root = m_api->CreateRoot(rootConfig);
+        if (!m_root) {
+            spdlog::error("SelectionMenu::SetupMenu - Failed to create root");
+            return false;
+        }
+
+        // === Set initial position based on HMD ===
+        // Position at hip height, 30 units forward in HMD facing direction
+        PositionMenuAtHMDForward();
+
+        // Configure VR anchor (HMD for facing) and face the player
+        m_root->SetVRAnchor(P3DUI::VRAnchorType::HMD);
+        m_root->SetFacingMode(P3DUI::FacingMode::Full);
+
+        // === Create Context Dependent ScrollWheel ===
+        // Single wheel that swaps its elements based on selection state
+        P3DUI::ScrollWheelConfig wheelConfig = P3DUI::ScrollWheelConfig::Default("context_dependent_wheel");
+        wheelConfig.radius = 50.0f;
+        wheelConfig.itemSpacing = 12.0f;
+        wheelConfig.ringSpacing = 8.0f;
+        wheelConfig.firstRingSpacing = 12.0f;
+
+        m_contextDependentWheel = m_api->CreateScrollWheel(wheelConfig);
+        if (m_contextDependentWheel) {
+            m_root->AddChild(m_contextDependentWheel);
+        }
+
+        // === Create Tool Row ===
+        P3DUI::RowConfig toolRowConfig = P3DUI::RowConfig::Default("tool_row");
+        toolRowConfig.itemSpacing = 10.0f;
+        toolRowConfig.alignment = P3DUI::RowAlignment::Center;
+
+        m_toolRow = m_api->CreateRow(toolRowConfig);
+        if (m_toolRow) {
+            m_root->AddChild(m_toolRow);
+            m_toolRow->SetLocalPosition(0, 0, -10.5f);  // Position below the wheel
+        }
+
+        // === Create Selection Count Text ===
+        P3DUI::TextConfig textConfig = P3DUI::TextConfig::Default("selection_count_text");
+        textConfig.text = L"";  // Initially empty
+        textConfig.scale = 2.5f;
+        textConfig.facingMode = P3DUI::FacingMode::YawOnly;
+
+        m_selectionCountText = m_api->CreateText(textConfig);
+        if (m_selectionCountText) {
+            m_root->AddChild(m_selectionCountText);
+            m_selectionCountText->SetLocalPosition(0, 0, -18.0f);  // Position below tool row
+        }
+
+        spdlog::info("SelectionMenu::SetupMenu - Setup complete");
+        return true;
+    }
+
+    void Show()
+    {
+        if (!m_initialized) return;
+        if (IsMenuOpen()) return;
+
+        // Lazy setup if needed
+        if (!m_root && !SetupMenu()) {
+            return;
+        }
+
+        spdlog::info("SelectionMenu::Show - Opening menu");
+
+        // Reset to initial state
+        m_contextMenuState = ContextMenuState::Hidden;
+
+        // Populate menus based on current selection
+        auto* selectionState = Selection::SelectionState::GetSingleton();
+        if (selectionState->GetSelectionCount() > 0) {
+            m_contextMenuState = ContextMenuState::SelectionMode;
+            PopulateSelectionModeWheel();
+        }
+        PopulateToolRow();
+
+        // Update visibility based on current selection state
+        UpdateSelectionMenuVisibility();
+
+        // Show menu
+        m_root->SetVisible(true);
+
+        spdlog::info("SelectionMenu::Show - Menu opened");
+    }
+
+    // Close the menu - this exits edit mode
+    void Close()
+    {
+        if (!m_root || !m_root->IsVisible()) {
+            return;
+        }
+
+        // Hide menu
+        m_root->SetVisible(false);
+
+        spdlog::info("SelectionMenu::Close - Menu closed, exiting edit mode");
+
+        // Exit edit mode (this will trigger OnEditModeExit, but menu is already hidden)
+        EditModeManager::GetSingleton()->Exit();
+    }
+
+    // Update context dependent wheel visibility based on SelectionState
+    void UpdateSelectionMenuVisibility()
+    {
+        if (!m_root || !m_root->IsVisible()) return;
+
+        auto* selectionState = Selection::SelectionState::GetSingleton();
+        size_t count = selectionState->GetSelectionCount();
+
+        // Determine new state based on current selection and gallery browse mode
+        if (m_contextMenuState == ContextMenuState::GalleryBrowse) {
+            // Stay in gallery browse mode - it's explicitly entered/exited
+            if (m_contextDependentWheel) {
+                m_contextDependentWheel->SetVisible(true);
+            }
+        } else {
+            // Auto-transition between Hidden and SelectionMode based on selection
+            ContextMenuState newState = (count > 0)
+                ? ContextMenuState::SelectionMode
+                : ContextMenuState::Hidden;
+
+            if (newState != m_contextMenuState) {
+                SetContextMenuState(newState);
+            }
+
+            if (m_contextDependentWheel) {
+                m_contextDependentWheel->SetVisible(count > 0);
+            }
+        }
+
+        // Tool row is always visible when menu is open
+        if (m_toolRow) {
+            m_toolRow->SetVisible(true);
+        }
+
+        // Update gallery button visibility
+        UpdateGalleryButtonVisibility();
+
+        // Update selection count text
+        UpdateSelectionCountText(count);
+
+        spdlog::info("SelectionMenu::UpdateSelectionMenuVisibility - count: {}, state: {}",
+            count, static_cast<int>(m_contextMenuState));
+    }
+
+    // Set the context menu state and repopulate the wheel
+    void SetContextMenuState(ContextMenuState newState)
+    {
+        if (m_contextMenuState == newState) return;
+
+        m_contextMenuState = newState;
+
+        switch (newState) {
+            case ContextMenuState::Hidden:
+                if (m_contextDependentWheel) {
+                    m_contextDependentWheel->SetVisible(false);
+                }
+                break;
+
+            case ContextMenuState::SelectionMode:
+                PopulateSelectionModeWheel();
+                if (m_contextDependentWheel) {
+                    m_contextDependentWheel->SetVisible(true);
+                }
+                break;
+
+            case ContextMenuState::GalleryBrowse:
+                PopulateGalleryBrowseWheel();
+                if (m_contextDependentWheel) {
+                    m_contextDependentWheel->SetVisible(true);
+                }
+                break;
+        }
+
+        // Update tool row to reflect state (gallery vs back button)
+        PopulateToolRow();
+
+        spdlog::info("SelectionMenu::SetContextMenuState - transitioned to state {}",
+            static_cast<int>(newState));
+    }
+
+    // Update gallery button visibility in tool row
+    void UpdateGalleryButtonVisibility()
+    {
+        // Gallery button should only be visible if there are gallery items
+        // and we're not already in gallery browse mode
+        auto* gallery = Gallery::GalleryManager::GetSingleton();
+        bool showGalleryButton = !gallery->IsEmpty() && m_contextMenuState != ContextMenuState::GalleryBrowse;
+        bool showBackButton = m_contextMenuState == ContextMenuState::GalleryBrowse;
+
+        if (m_galleryButton) {
+            m_galleryButton->SetVisible(showGalleryButton);
+        }
+        if (m_backButton) {
+            m_backButton->SetVisible(showBackButton);
+        }
+    }
+
+    bool IsMenuOpen() const
+    {
+        return m_root && m_root->IsVisible();
+    }
+
+    // Set callback for when a selection action is chosen
+    void SetSelectionActionCallback(SelectionActionCallback callback)
+    {
+        m_selectionActionCallback = callback;
+    }
+
+private:
+    SelectionMenu() = default;
+    ~SelectionMenu() = default;
+    SelectionMenu(const SelectionMenu&) = delete;
+    SelectionMenu& operator=(const SelectionMenu&) = delete;
+
+    // Position the menu relative to HMD: forward and at hip height
+    // Since VRAnchor is HMD, local position is relative to the headset
+    void PositionMenuAtHMDForward()
+    {
+        if (!m_root) return;
+
+        // Position is relative to HMD since we use VRAnchorType::HMD
+        // X = left/right, Y = forward/back, Z = up/down
+        constexpr float kForwardDistance = 20.0f;   // Forward from HMD (closer to player)
+        constexpr float kHipHeightOffset = -45.0f;  // Below HMD (hip height)
+
+        m_root->SetLocalPosition(0.0f, kForwardDistance, kHipHeightOffset);
+
+        spdlog::info("SelectionMenu::PositionMenuAtHMDForward - Position set to (0, {:.1f}, {:.1f}) relative to HMD",
+            kForwardDistance, kHipHeightOffset);
+    }
+
+    // Update the selection count text based on number of selected items
+    // Priority: 1) DisplayName, 2) Mesh file name, 3) "1 Item Selected"
+    void UpdateSelectionCountText(size_t count)
+    {
+        if (!m_selectionCountText) return;
+
+        if (count == 0) {
+            m_selectionCountText->SetText(L"");
+            m_selectionCountText->SetVisible(false);
+        } else if (count == 1) {
+            // Single selection: try DisplayName first, then mesh file name, then fallback
+            std::wstring displayText = L"1 Item Selected";  // Fallback
+
+            auto* selectionState = Selection::SelectionState::GetSingleton();
+            RE::TESObjectREFR* selected = selectionState->GetFirstSelected();
+
+            if (selected) {
+                // Priority 1: Try to get display name (e.g., "Iron Sword", "Wooden Barrel")
+                const char* displayName = SelectionMenuHelpers::GetDisplayNameFromRef(selected);
+                if (displayName && displayName[0] != '\0') {
+                    // Convert to wide string
+                    displayText = std::wstring(displayName, displayName + strlen(displayName));
+                }
+                // Priority 2: Fall back to mesh file name
+                else {
+                    const char* meshPath = SelectionMenuHelpers::GetMeshPathFromRef(selected);
+                    if (meshPath && meshPath[0] != '\0') {
+                        std::wstring fileName = SelectionMenuHelpers::ExtractFileNameFromPath(meshPath);
+                        if (!fileName.empty()) {
+                            displayText = fileName;
+                        }
+                    }
+                }
+            }
+
+            m_selectionCountText->SetText(displayText.c_str());
+            m_selectionCountText->SetVisible(true);
+        } else {
+            // Multi-selection: show count
+            wchar_t buffer[64];
+            swprintf_s(buffer, 64, L"%zu Items Selected", count);
+            m_selectionCountText->SetText(buffer);
+            m_selectionCountText->SetVisible(true);
+        }
+    }
+
+    // Static event callback - routes to singleton instance
+    static bool OnEvent(const P3DUI::Event* event)
+    {
+        return GetSingleton()->HandleEvent(event);
+    }
+
+    // Instance event handler
+    bool HandleEvent(const P3DUI::Event* event)
+    {
+        if (!event || !event->sourceID) return false;
+
+        std::string id(event->sourceID);
+
+        // Handle activation events
+        if (event->type == P3DUI::EventType::Activate) {
+            // Close handle - close menu (exits edit mode)
+            if (id == "close_handle") {
+                spdlog::info("SelectionMenu: Close handle activated - closing menu");
+                Close();
+                return true;
+            }
+
+            // === Context Dependent Menu Actions (SelectionMode) ===
+            if (id == "action_snap") {
+                spdlog::info("SelectionMenu: Snap to Ground action selected");
+                Actions::SnapToGroundHandler::GetSingleton()->SnapSelection();
+                return true;
+            }
+            if (id == "action_delete") {
+                spdlog::info("SelectionMenu: Delete action selected");
+                Actions::DeleteHandler::GetSingleton()->DeleteSelection();
+                UpdateSelectionMenuVisibility();  // Selection changed
+                return true;
+            }
+            if (id == "action_copy") {
+                spdlog::info("SelectionMenu: Copy action selected");
+                Actions::CopyHandler::GetSingleton()->CopySelection();
+                UpdateSelectionMenuVisibility();  // Selection changed to new copies
+                return true;
+            }
+
+            // === Gallery Actions (SelectionMode) ===
+            if (id == "action_save_to_gallery") {
+                spdlog::info("SelectionMenu: Save to Gallery action selected");
+                auto* selState = Selection::SelectionState::GetSingleton();
+                auto* selected = selState->GetFirstSelected();
+                if (selected) {
+                    auto* gallery = Gallery::GalleryManager::GetSingleton();
+                    gallery->AddObject(selected);
+                    RefreshSaveToGalleryButton();  // Switch to "remove" icon
+                    UpdateGalleryButtonVisibility();  // Show gallery button if first item
+                }
+                return true;
+            }
+            if (id == "action_remove_from_gallery") {
+                spdlog::info("SelectionMenu: Remove from Gallery action selected");
+                auto* selState = Selection::SelectionState::GetSingleton();
+                auto* selected = selState->GetFirstSelected();
+                if (selected) {
+                    auto* gallery = Gallery::GalleryManager::GetSingleton();
+                    std::string meshPath = gallery->GetMeshPath(selected);
+                    gallery->RemoveObject(meshPath);
+                    RefreshSaveToGalleryButton();  // Switch to "save" icon
+                    UpdateGalleryButtonVisibility();  // Hide gallery button if empty
+                }
+                return true;
+            }
+
+            // === Gallery Browse Actions ===
+            // Gallery item click - place object and auto-select
+            if (id.rfind("gallery_item_", 0) == 0) {  // starts_with for C++17
+                std::string indexStr = id.substr(13);  // after "gallery_item_"
+                try {
+                    size_t index = std::stoul(indexStr);
+                    auto* gallery = Gallery::GalleryManager::GetSingleton();
+                    const auto& items = gallery->GetObjects();
+                    if (index < items.size()) {
+                        spdlog::info("SelectionMenu: Gallery item {} clicked - placing '{}'",
+                            index, items[index].displayName);
+                        auto* placed = gallery->PlaceObject(items[index]);
+                        if (placed) {
+                            // Auto-select the placed object
+                            Selection::SelectionState::GetSingleton()->SetSingleSelection(placed);
+                        }
+                        // Gallery stays open - no state change
+                    }
+                } catch (const std::exception& e) {
+                    spdlog::error("SelectionMenu: Failed to parse gallery item index: {}", e.what());
+                }
+                return true;
+            }
+
+            // === Tool Row Actions ===
+            if (id == "tool_gallery") {
+                spdlog::info("SelectionMenu: Gallery tool selected - opening gallery");
+                SetContextMenuState(ContextMenuState::GalleryBrowse);
+                return true;
+            }
+            if (id == "tool_back") {
+                spdlog::info("SelectionMenu: Back tool selected - closing gallery");
+                auto* selState = Selection::SelectionState::GetSingleton();
+                SetContextMenuState(selState->GetSelectionCount() > 0
+                    ? ContextMenuState::SelectionMode
+                    : ContextMenuState::Hidden);
+                return true;
+            }
+            if (id == "tool_undo") {
+                spdlog::info("SelectionMenu: Undo tool selected");
+                Actions::UndoRedoController::GetSingleton()->PerformUndo();
+                return true;
+            }
+            if (id == "tool_redo") {
+                spdlog::info("SelectionMenu: Redo tool selected");
+                Actions::UndoRedoController::GetSingleton()->PerformRedo();
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    void NotifySelectionAction(SelectionAction action)
+    {
+        if (m_selectionActionCallback) {
+            m_selectionActionCallback(action);
+        }
+    }
+
+    // Populate the context dependent scroll wheel for selection mode
+    // Shows: close handle, snap, copy, delete, save/remove gallery
+    void PopulateSelectionModeWheel()
+    {
+        if (!m_contextDependentWheel || !m_api) return;
+
+        m_contextDependentWheel->Clear();
+
+        // Close handle (anchor) - always first
+        P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("close_handle");
+        closeConfig.modelPath = "meshes\\3DUI\\orb.nif";
+        closeConfig.scale = 0.3f;
+        closeConfig.facingMode = P3DUI::FacingMode::None;
+        closeConfig.isAnchorHandle = true;
+
+        auto* closeHandle = m_api->CreateElement(closeConfig);
+        if (closeHandle) {
+            m_contextDependentWheel->AddChild(closeHandle);
+        }
+
+        // Snap to Ground button
+        P3DUI::ElementConfig snapConfig = P3DUI::ElementConfig::Default("action_snap");
+        snapConfig.texturePath = "textures\\VRBuildMode\\down.dds";
+        snapConfig.tooltip = L"Snap to Ground";
+        snapConfig.scale = 0.4f;
+        snapConfig.facingMode = P3DUI::FacingMode::None;
+
+        auto* snapButton = m_api->CreateElement(snapConfig);
+        if (snapButton) {
+            m_contextDependentWheel->AddChild(snapButton);
+        }
+
+        // Copy/Duplicate button
+        P3DUI::ElementConfig copyConfig = P3DUI::ElementConfig::Default("action_copy");
+        copyConfig.texturePath = "textures\\VRBuildMode\\copy.dds";
+        copyConfig.tooltip = L"Duplicate";
+        copyConfig.scale = 0.4f;
+        copyConfig.facingMode = P3DUI::FacingMode::None;
+
+        auto* copyButton = m_api->CreateElement(copyConfig);
+        if (copyButton) {
+            m_contextDependentWheel->AddChild(copyButton);
+        }
+
+        // Delete button
+        P3DUI::ElementConfig deleteConfig = P3DUI::ElementConfig::Default("action_delete");
+        deleteConfig.texturePath = "textures\\VRBuildMode\\trash.dds";
+        deleteConfig.tooltip = L"Delete";
+        deleteConfig.scale = 0.4f;
+        deleteConfig.facingMode = P3DUI::FacingMode::None;
+
+        auto* deleteButton = m_api->CreateElement(deleteConfig);
+        if (deleteButton) {
+            m_contextDependentWheel->AddChild(deleteButton);
+        }
+
+        // Save to Gallery / Remove from Gallery button
+        // Check if current selection is in gallery to determine which to show
+        auto* selectionState = Selection::SelectionState::GetSingleton();
+        auto* selected = selectionState->GetFirstSelected();
+        auto* gallery = Gallery::GalleryManager::GetSingleton();
+        bool isInGallery = selected && gallery->IsInGallery(selected);
+
+        P3DUI::ElementConfig galleryActionConfig = P3DUI::ElementConfig::Default(
+            isInGallery ? "action_remove_from_gallery" : "action_save_to_gallery");
+        galleryActionConfig.texturePath = isInGallery
+            ? "textures\\VRBuildMode\\save_highlight.dds"
+            : "textures\\VRBuildMode\\save.dds";
+        galleryActionConfig.tooltip = isInGallery ? L"Remove from Gallery" : L"Save to Gallery";
+        galleryActionConfig.scale = 0.4f;
+        galleryActionConfig.facingMode = P3DUI::FacingMode::None;
+
+        m_saveToGalleryButton = m_api->CreateElement(galleryActionConfig);
+        if (m_saveToGalleryButton) {
+            m_contextDependentWheel->AddChild(m_saveToGalleryButton);
+        }
+
+        spdlog::info("SelectionMenu::PopulateSelectionModeWheel - Added 4 action buttons + close handle (inGallery: {})",
+            isInGallery);
+    }
+
+    // Populate the context dependent scroll wheel for gallery browse mode
+    // Shows: orb anchor + all gallery items as mesh previews (auto-scaled)
+    void PopulateGalleryBrowseWheel()
+    {
+        if (!m_contextDependentWheel || !m_api) return;
+
+        m_contextDependentWheel->Clear();
+
+        // Orb anchor handle (same as selection mode) - for grabbing/closing
+        P3DUI::ElementConfig orbConfig = P3DUI::ElementConfig::Default("gallery_anchor");
+        orbConfig.modelPath = "meshes\\3DUI\\orb.nif";
+        orbConfig.scale = 0.3f;
+        orbConfig.facingMode = P3DUI::FacingMode::None;
+        orbConfig.isAnchorHandle = true;
+
+        auto* orbHandle = m_api->CreateElement(orbConfig);
+        if (orbHandle) {
+            m_contextDependentWheel->AddChild(orbHandle);
+        }
+
+        // Add all gallery items as mesh previews with auto-calculated scale
+        auto* gallery = Gallery::GalleryManager::GetSingleton();
+        const auto& items = gallery->GetObjects();
+
+        for (size_t i = 0; i < items.size(); i++) {
+            const auto& item = items[i];
+
+            // Create element with mesh preview
+            std::string elementId = "gallery_item_" + std::to_string(i);
+            P3DUI::ElementConfig itemConfig = P3DUI::ElementConfig::Default(elementId.c_str());
+
+            // Use the stored mesh path for 3D preview
+            if (!item.meshPath.empty()) {
+                itemConfig.modelPath = item.meshPath.c_str();
+            } else {
+                // Fallback to a default mesh if no mesh path
+                itemConfig.modelPath = "meshes\\3DUI\\orb.nif";
+            }
+
+            // Convert display name to wide string for tooltip
+            std::wstring tooltip(item.displayName.begin(), item.displayName.end());
+            itemConfig.tooltip = tooltip.c_str();
+            itemConfig.scale = item.targetScale;  // Auto-calculated scale based on bounding box
+            itemConfig.facingMode = P3DUI::FacingMode::None;
+
+            auto* itemElement = m_api->CreateElement(itemConfig);
+            if (itemElement) {
+                m_contextDependentWheel->AddChild(itemElement);
+            }
+        }
+
+        spdlog::info("SelectionMenu::PopulateGalleryBrowseWheel - Added {} gallery items + orb anchor",
+            items.size());
+    }
+
+    // Refresh the save/remove gallery button without repopulating entire wheel
+    void RefreshSaveToGalleryButton()
+    {
+        if (m_contextMenuState != ContextMenuState::SelectionMode) return;
+
+        // Re-populate the entire wheel to update the button
+        // (simpler than trying to swap individual elements)
+        PopulateSelectionModeWheel();
+    }
+
+    // Populate the tool row with utility buttons
+    // Layout: [Gallery OR Back] [Undo] [Redo]
+    void PopulateToolRow()
+    {
+        if (!m_toolRow || !m_api) return;
+
+        m_toolRow->Clear();
+        m_galleryButton = nullptr;
+        m_backButton = nullptr;
+
+        auto* gallery = Gallery::GalleryManager::GetSingleton();
+        bool inGalleryMode = (m_contextMenuState == ContextMenuState::GalleryBrowse);
+        bool hasGalleryItems = !gallery->IsEmpty();
+
+        // Gallery button - opens gallery browse mode (only shown when not in gallery mode and has items)
+        if (!inGalleryMode && hasGalleryItems) {
+            P3DUI::ElementConfig galleryConfig = P3DUI::ElementConfig::Default("tool_gallery");
+            galleryConfig.texturePath = "textures\\VRBuildMode\\gallery.dds";
+            galleryConfig.tooltip = L"Open Gallery";
+            galleryConfig.scale = 0.3f;
+            galleryConfig.facingMode = P3DUI::FacingMode::None;
+
+            m_galleryButton = m_api->CreateElement(galleryConfig);
+            if (m_galleryButton) {
+                m_toolRow->AddChild(m_galleryButton);
+            }
+        }
+
+        // Back button - closes gallery browse mode (only shown when in gallery mode)
+        if (inGalleryMode) {
+            P3DUI::ElementConfig backConfig = P3DUI::ElementConfig::Default("tool_back");
+            backConfig.texturePath = "textures\\VRBuildMode\\back.dds";
+            backConfig.tooltip = L"Back";
+            backConfig.scale = 0.3f;
+            backConfig.facingMode = P3DUI::FacingMode::None;
+
+            m_backButton = m_api->CreateElement(backConfig);
+            if (m_backButton) {
+                m_toolRow->AddChild(m_backButton);
+            }
+        }
+
+        // Undo button
+        P3DUI::ElementConfig undoConfig = P3DUI::ElementConfig::Default("tool_undo");
+        undoConfig.texturePath = "textures\\VRBuildMode\\undo.dds";
+        undoConfig.tooltip = L"Undo";
+        undoConfig.scale = 0.3f;
+        undoConfig.facingMode = P3DUI::FacingMode::None;
+
+        auto* undoButton = m_api->CreateElement(undoConfig);
+        if (undoButton) {
+            m_toolRow->AddChild(undoButton);
+        }
+
+        // Redo button
+        P3DUI::ElementConfig redoConfig = P3DUI::ElementConfig::Default("tool_redo");
+        redoConfig.texturePath = "textures\\VRBuildMode\\redo.dds";
+        redoConfig.tooltip = L"Redo";
+        redoConfig.scale = 0.3f;
+        redoConfig.facingMode = P3DUI::FacingMode::None;
+
+        auto* redoButton = m_api->CreateElement(redoConfig);
+        if (redoButton) {
+            m_toolRow->AddChild(redoButton);
+        }
+
+        spdlog::info("SelectionMenu::PopulateToolRow - Added {} tool buttons (inGalleryMode: {}, hasGalleryItems: {})",
+            (inGalleryMode ? 3 : (hasGalleryItems ? 3 : 2)), inGalleryMode, hasGalleryItems);
+    }
+
+    P3DUI::Interface001* m_api = nullptr;
+    P3DUI::Root* m_root = nullptr;
+    P3DUI::Container* m_contextDependentWheel = nullptr;
+    P3DUI::Container* m_toolRow = nullptr;
+    P3DUI::Text* m_selectionCountText = nullptr;
+
+    // Gallery-related UI elements
+    P3DUI::Element* m_galleryButton = nullptr;      // "Open Gallery" in tool row
+    P3DUI::Element* m_backButton = nullptr;         // "Back" in tool row (replaces gallery when browsing)
+    P3DUI::Element* m_saveToGalleryButton = nullptr; // "Save to Gallery" / "Remove from Gallery" in context wheel
+
+    // Context menu state (UI only - doesn't affect EditMode)
+    ContextMenuState m_contextMenuState = ContextMenuState::Hidden;
+
+    bool m_initialized = false;
+
+    SelectionActionCallback m_selectionActionCallback = nullptr;
+};

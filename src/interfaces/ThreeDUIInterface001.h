@@ -1,0 +1,448 @@
+#pragma once
+
+// =============================================================================
+// 3D UI Plugin Interface v001
+// =============================================================================
+// This header is designed to be copied to other SKSE projects.
+// Provides a VR-ready 3D UI system with projectile-based rendering.
+//
+// Quick Start:
+//   1. Get interface after PostPostLoad: auto* api = P3DUI::GetInterface001();
+//   2. Create a root: auto* root = api->CreateRoot(RootConfig::Default("myMenu", "MyModName"));
+//   3. Add containers: auto* wheel = api->CreateScrollWheel(ScrollWheelConfig::Default("items"));
+//   4. Add items: auto* sword = api->CreateElement(ElementConfig::Default("sword"));
+//   5. Add to hierarchy: wheel->AddChild(sword); root->AddChild(wheel);
+//   6. Show: root->SetVisible(true);
+//   7. Handle events via the EventCallback set in RootConfig
+//
+// All types use virtual methods for ABI stability across DLL boundaries.
+// Only POD types in structs - no std:: types.
+//
+// Thread Safety:
+//   All API calls must be made from the game's main thread.
+//   The EventCallback is invoked on the main thread during the frame update.
+//
+// Pointer Lifetime:
+//   Event::source and Event::sourceID are only valid for the duration of the
+//   EventCallback invocation. Do not store these pointers.
+//
+// Ownership:
+//   All created objects are owned by the implementation. Callers receive
+//   pointers but do not own the memory. Use SetVisible(false) to hide/recycle.
+//
+// Config Struct Versioning:
+//   All config structs have a structSize field as the first member.
+//   Always use the Default() factory which sets this correctly.
+//   This allows future fields to be added without breaking ABI.
+// =============================================================================
+
+#include <cstdint>
+
+// Forward declaration for Skyrim types (consumer must have CommonLib)
+namespace RE {
+    class NiAVObject;
+}
+
+namespace P3DUI {
+
+// =============================================================================
+// Forward Declarations
+// =============================================================================
+
+struct Positionable;
+struct Element;
+struct Text;
+struct Container;
+struct Root;
+struct Interface001;
+
+// =============================================================================
+// Enums
+// =============================================================================
+
+// Note on enum Unknown values:
+// Using 0xFFFFFFFF ensures new enum values can be added in the middle without
+// breaking switch statements in consumer code. Consumers should handle Unknown
+// gracefully (ignore or use default behavior) rather than assuming exhaustive matching.
+
+enum class FacingMode : uint32_t {
+    None     = 0,       // No automatic rotation
+    Full     = 1,       // Full 3D facing toward anchor (formerly FacePlayer/FaceHMD)
+    YawOnly  = 2,       // Only rotate around vertical axis
+    _Unknown = 0xFFFFFFFF
+};
+
+enum class RowAlignment : uint32_t {
+    Left   = 0,
+    Center = 1,
+    Right  = 2,
+    _Unknown = 0xFFFFFFFF
+};
+
+// VR anchor types for positioning relative to VR hardware
+enum class VRAnchorType : uint32_t {
+    None      = 0,    // No VR anchor (use world position)
+    HMD       = 1,    // Head-mounted display
+    LeftHand  = 2,    // Left controller
+    RightHand = 3,    // Right controller
+    _Unknown  = 0xFFFFFFFF
+};
+
+// =============================================================================
+// Event System
+// =============================================================================
+
+enum class EventType : uint32_t {
+    HoverEnter = 0,     // Hand entered hover threshold
+    HoverExit  = 1,     // Hand exited hover threshold
+    GrabStart  = 2,     // Grab button pressed while hovering
+    GrabEnd    = 3,     // Grab button released
+    Activate   = 4,     // Activation button pressed while hovering
+    _Unknown   = 0xFFFFFFFF
+};
+
+struct Event {
+    uint32_t structSize;            // Must be sizeof(Event) - for ABI versioning
+    EventType type;                 // What happened
+    Positionable* source;           // Item that triggered the event
+    const char* sourceID;           // ID string of the source item
+    RE::NiAVObject* handNode;       // VR hand node involved (may be null)
+    bool isLeftHand;                // Which hand triggered the event
+};
+
+// Callback type for receiving all events from a Root hierarchy
+// Return true to consume the event, false to let it propagate
+typedef bool (*EventCallback)(const Event* event);
+
+// =============================================================================
+// Configuration Structures (POD - use static Default() for defaults)
+// =============================================================================
+
+struct RootConfig {
+    uint32_t structSize;            // Must be sizeof(RootConfig) - for ABI versioning
+    const char* id;                 // Required: unique identifier for this root
+    const char* modId;              // Required: mod identifier for logging (e.g., "DressUpVR")
+    bool interactive;               // Enable VR interaction (hover, grab, activate)
+    EventCallback eventCallback;    // Receives all events from this hierarchy
+    uint64_t activationButtonMask;  // VR button mask for activation
+    uint64_t grabButtonMask;        // VR button mask for grab
+
+    static RootConfig Default(const char* id, const char* modId) {
+        RootConfig c{};
+        c.structSize = sizeof(RootConfig);
+        c.id = id;
+        c.modId = modId;
+        c.interactive = true;
+        c.eventCallback = nullptr;
+        c.activationButtonMask = 0;
+        c.grabButtonMask = 0;
+        return c;
+    }
+};
+
+struct ScrollWheelConfig {
+    uint32_t structSize;            // Must be sizeof(ScrollWheelConfig) - for ABI versioning
+    const char* id;                 // Required: unique identifier
+    float radius;                   // Radius of the wheel layout
+    float itemSpacing;              // Distance between items within a ring
+    float ringSpacing;              // Distance between concentric rings
+    float firstRingSpacing;         // Distance from center to first ring (0 = use ringSpacing)
+
+    static ScrollWheelConfig Default(const char* id) {
+        ScrollWheelConfig c{};
+        c.structSize = sizeof(ScrollWheelConfig);
+        c.id = id;
+        c.radius = 60.0f;
+        c.itemSpacing = 8.0f;
+        c.ringSpacing = 10.0f;
+        c.firstRingSpacing = 15.0f;
+        return c;
+    }
+};
+
+struct RowConfig {
+    uint32_t structSize;            // Must be sizeof(RowConfig) - for ABI versioning
+    const char* id;                 // Required: unique identifier
+    float itemSpacing;              // Distance between items
+    RowAlignment alignment;         // How items are aligned in the row
+
+    static RowConfig Default(const char* id) {
+        RowConfig c{};
+        c.structSize = sizeof(RowConfig);
+        c.id = id;
+        c.itemSpacing = 10.0f;
+        c.alignment = RowAlignment::Center;
+        return c;
+    }
+};
+
+struct ElementConfig {
+    uint32_t structSize;            // Must be sizeof(ElementConfig) - for ABI versioning
+    const char* id;                 // Required: unique identifier
+    const char* modelPath;          // Path to .nif model (null for texture mode or formID mode)
+    const char* texturePath;        // Path to .dds texture (null for model mode)
+    const wchar_t* tooltip;         // Tooltip text (optional) - use L"text" or game strings directly
+    float scale;                    // Scale multiplier
+    float rotationPitch;            // Rotation offset in degrees (X axis)
+    float rotationRoll;             // Rotation offset in degrees (Y axis)
+    float rotationYaw;              // Rotation offset in degrees (Z axis)
+    FacingMode facingMode;          // Automatic rotation behavior
+    uint32_t formID;                // Optional: FormID for auto model/corrections (e.g., armor or weapon)
+                                    // When non-zero: modelPath is ignored, model is derived from the form,
+                                    // and scale/rotation corrections are automatically applied based on bounds.
+                                    // Supports TESObjectARMO, TESObjectWEAP, and other inventory items.
+    bool isAnchorHandle;            // If true, this element acts as the grab handle for menu positioning
+
+    static ElementConfig Default(const char* id) {
+        ElementConfig c{};
+        c.structSize = sizeof(ElementConfig);
+        c.id = id;
+        c.modelPath = nullptr;
+        c.texturePath = nullptr;
+        c.tooltip = nullptr;
+        c.scale = 1.0f;
+        c.rotationPitch = 0.0f;
+        c.rotationRoll = 0.0f;
+        c.rotationYaw = 0.0f;
+        c.facingMode = FacingMode::YawOnly;
+        c.formID = 0;
+        c.isAnchorHandle = false;
+        return c;
+    }
+};
+
+struct TextConfig {
+    uint32_t structSize;            // Must be sizeof(TextConfig) - for ABI versioning
+    const char* id;                 // Required: unique identifier
+    const wchar_t* text;            // Text to display - use L"text" or game strings directly
+    float scale;                    // Text scale
+    FacingMode facingMode;          // Automatic rotation behavior
+
+    static TextConfig Default(const char* id) {
+        TextConfig c{};
+        c.structSize = sizeof(TextConfig);
+        c.id = id;
+        c.text = nullptr;
+        c.scale = 1.0f;
+        c.facingMode = FacingMode::YawOnly;
+        return c;
+    }
+};
+
+// =============================================================================
+// Positionable - Base interface for all scene graph nodes
+// =============================================================================
+
+struct Positionable {
+    // === Identity ===
+    virtual const char* GetID() = 0;
+
+    // === Local Transform (relative to parent) ===
+    virtual void SetLocalPosition(float x, float y, float z) = 0;
+    virtual void GetLocalPosition(float& x, float& y, float& z) = 0;
+
+    // === World Transform (computed from hierarchy) ===
+    virtual void GetWorldPosition(float& x, float& y, float& z) = 0;
+
+    // === Visibility ===
+    // SetVisible(false) hides/recycles the node. Use this instead of destruction.
+    virtual void SetVisible(bool visible) = 0;
+    virtual bool IsVisible() = 0;
+
+    // === Hierarchy ===
+    virtual Positionable* GetParent() = 0;
+
+    // === Reserved for future expansion (preserves vtable layout) ===
+    virtual void _positionable_reserved1() {}
+    virtual void _positionable_reserved2() {}
+    virtual void _positionable_reserved3() {}
+    virtual void _positionable_reserved4() {}
+    virtual void _positionable_reserved5() {}
+    virtual void _positionable_reserved6() {}
+    virtual void _positionable_reserved7() {}
+    virtual void _positionable_reserved8() {}
+
+protected:
+    virtual ~Positionable() = default;
+};
+
+// =============================================================================
+// Element - 3D model or textured icon in the scene
+// =============================================================================
+
+struct Element : Positionable {
+    // === Visual Configuration ===
+    virtual void SetModel(const char* nifPath) = 0;
+    virtual const char* GetModel() = 0;
+    virtual void SetTexture(const char* ddsPath) = 0;
+    virtual const char* GetTexture() = 0;
+    virtual void SetTooltip(const wchar_t* text) = 0;
+    virtual const wchar_t* GetTooltip() = 0;
+
+    // === Transform ===
+    virtual void SetScale(float scale) = 0;
+    virtual float GetScale() = 0;
+    virtual void SetFacingMode(FacingMode mode) = 0;
+    virtual FacingMode GetFacingMode() = 0;
+
+    // === Reserved for future expansion ===
+    virtual void _element_reserved1() {}
+    virtual void _element_reserved2() {}
+    virtual void _element_reserved3() {}
+    virtual void _element_reserved4() {}
+    virtual void _element_reserved5() {}
+    virtual void _element_reserved6() {}
+    virtual void _element_reserved7() {}
+    virtual void _element_reserved8() {}
+};
+
+// =============================================================================
+// Text - Floating text display in the scene
+// =============================================================================
+
+struct Text : Positionable {
+    virtual void SetText(const wchar_t* text) = 0;
+    virtual const wchar_t* GetText() = 0;
+    virtual void SetScale(float scale) = 0;
+    virtual void SetFacingMode(FacingMode mode) = 0;
+
+    // === Reserved for future expansion ===
+    virtual void _text_reserved1() {}
+    virtual void _text_reserved2() {}
+    virtual void _text_reserved3() {}
+    virtual void _text_reserved4() {}
+    virtual void _text_reserved5() {}
+    virtual void _text_reserved6() {}
+    virtual void _text_reserved7() {}
+    virtual void _text_reserved8() {}
+};
+
+// =============================================================================
+// Container - Holds and arranges child Positionables
+// =============================================================================
+
+struct Container : Positionable {
+    // === Child Management ===
+    virtual void AddChild(Positionable* child) = 0;
+    virtual void SetChildren(Positionable** children, uint32_t count) = 0;
+    virtual void Clear() = 0;
+    virtual uint32_t GetChildCount() = 0;
+    virtual Positionable* GetChildAt(uint32_t index) = 0;
+
+    // === Reserved for future expansion ===
+    virtual void _container_reserved1() {}
+    virtual void _container_reserved2() {}
+    virtual void _container_reserved3() {}
+    virtual void _container_reserved4() {}
+    virtual void _container_reserved5() {}
+    virtual void _container_reserved6() {}
+    virtual void _container_reserved7() {}
+    virtual void _container_reserved8() {}
+};
+
+// =============================================================================
+// Root - Top-level container with VR interaction support
+// =============================================================================
+
+struct Root : Container {
+    // === Lookup ===
+    // Find a node by ID anywhere in the hierarchy (recursive search)
+    // Returns nullptr if not found. IDs should be unique within the hierarchy.
+    virtual Positionable* Find(const char* id) = 0;
+
+    // === Facing Configuration ===
+    // Controls how the entire menu rotates to face the player
+    virtual void SetFacingMode(FacingMode mode) = 0;
+
+    // === VR Anchor ===
+    // Set the VR device this root is anchored to and faces toward
+    // HMD: menu follows head position and faces toward it
+    // LeftHand/RightHand: menu follows hand (useful during positioning)
+    virtual void SetVRAnchor(VRAnchorType anchor) = 0;
+
+    // === Grab/Positioning ===
+    // Start: anchors menu to hand for initial placement
+    // End: fixes menu at current position relative to facing anchor
+    virtual void StartPositioning(bool isLeftHand) = 0;
+    virtual void EndPositioning() = 0;
+    virtual bool IsGrabbing() = 0;
+
+    // === Reserved for future expansion ===
+    virtual void _root_reserved1() {}
+    virtual void _root_reserved2() {}
+    virtual void _root_reserved3() {}
+    virtual void _root_reserved4() {}
+    virtual void _root_reserved5() {}
+    virtual void _root_reserved6() {}
+    virtual void _root_reserved7() {}
+    virtual void _root_reserved8() {}
+};
+
+// =============================================================================
+// Interface001 - Main entry point
+// =============================================================================
+
+// Interface version for compatibility checking
+// Consumers should verify: api->GetInterfaceVersion() == P3DUI_INTERFACE_VERSION
+constexpr uint32_t P3DUI_INTERFACE_VERSION = 1;
+
+struct Interface001 {
+    // === Version ===
+    // Returns P3DUI_INTERFACE_VERSION (1 for this interface)
+    virtual uint32_t GetInterfaceVersion() = 0;
+    // Returns implementation build number (increments with each release)
+    virtual uint32_t GetBuildNumber() = 0;
+
+    // === Root Management ===
+    // Creates a new root container. Returns nullptr on failure.
+    // Logs error if ID is already registered.
+    virtual Root* CreateRoot(const RootConfig& config) = 0;
+    // Get an existing root by ID. Returns nullptr if not found.
+    virtual Root* GetRoot(const char* id) = 0;
+
+    // === Factory Methods ===
+    // Create nodes. Caller must add to a container via AddChild().
+    virtual Element* CreateElement(const ElementConfig& config) = 0;
+    virtual Text* CreateText(const TextConfig& config) = 0;
+    virtual Container* CreateScrollWheel(const ScrollWheelConfig& config) = 0;
+    virtual Container* CreateRow(const RowConfig& config) = 0;
+
+    // === Tooltip Display ===
+    // Shows a tooltip on the back of the specified VR hand.
+    // id: unique identifier to prevent race conditions (e.g., element ID)
+    // text: the text to display (wide string for Unicode support)
+    virtual void ShowTooltip(bool isLeftHand, const char* id, const wchar_t* text) {}
+
+    // Hides the tooltip on the specified hand, but only if id matches current tooltip.
+    // This prevents a new hover from being hidden by an old unhover event.
+    virtual void HideTooltip(bool isLeftHand, const char* id) {}
+
+    // === Input State Query ===
+    // Returns true if 3DUI is currently handling interaction (hover or grab) for the specified hand.
+    // Use this from other mods to suppress your own input handling when 3DUI has focus.
+    // Checks ALL visible roots - returns true if ANY root is interacting with that hand.
+    virtual bool IsInteracting(bool isLeftHand) { return false; }
+
+    // Returns true if ANY hand is currently interacting with any 3DUI element.
+    // Convenience method equivalent to: IsInteracting(true) || IsInteracting(false)
+    virtual bool IsAnyHandInteracting() { return false; }
+
+    // === Reserved for future expansion ===
+    virtual void _interface_reserved1() {}
+    virtual void _interface_reserved4() {}
+    virtual void _interface_reserved5() {}
+    virtual void _interface_reserved6() {}
+    virtual void _interface_reserved7() {}
+    virtual void _interface_reserved8() {}
+};
+
+// =============================================================================
+// Interface Accessor
+// =============================================================================
+
+// Returns the P3DUI interface. Call after SKSE PostPostLoad message.
+// First call initializes the 3D UI subsystems.
+// Returns nullptr if initialization fails.
+Interface001* GetInterface001();
+
+} // namespace P3DUI

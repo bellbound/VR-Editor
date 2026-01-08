@@ -1,0 +1,213 @@
+#include "BaseObjectSwapperExporter.h"
+#include "FormKeyUtil.h"
+#include "../log.h"
+#include <RE/T/TESObjectREFR.h>
+#include <RE/T/TESForm.h>
+#include <RE/T/TESModel.h>
+#include <RE/E/ExtraTextDisplayData.h>
+#include <cmath>
+
+namespace Persistence {
+
+BaseObjectSwapperExporter* BaseObjectSwapperExporter::GetSingleton()
+{
+    static BaseObjectSwapperExporter instance;
+    return &instance;
+}
+
+size_t BaseObjectSwapperExporter::ExportPendingChanges()
+{
+    auto* registry = ChangedObjectRegistry::GetSingleton();
+    auto pendingEntries = registry->GetPendingExportEntries();
+
+    if (pendingEntries.empty()) {
+        spdlog::trace("BaseObjectSwapperExporter: No pending changes to export");
+        return 0;
+    }
+
+    size_t exported = ExportEntries(pendingEntries);
+
+    // Clear pending flags on success
+    if (exported > 0) {
+        registry->ClearPendingExportFlags();
+    }
+
+    return exported;
+}
+
+size_t BaseObjectSwapperExporter::ExportEntries(
+    const std::vector<std::pair<std::string, const ChangedObjectRuntimeData*>>& entries)
+{
+    if (entries.empty()) {
+        return 0;
+    }
+
+    // Group entries by location
+    auto groupedEntries = GroupEntriesByLocation(entries);
+
+    auto* parser = BaseObjectSwapperParser::GetSingleton();
+    size_t totalExported = 0;
+
+    for (const auto& [locationName, bosEntries] : groupedEntries) {
+        std::string iniFileName = BaseObjectSwapperParser::BuildIniFileName(locationName);
+        auto dataPath = parser->GetDataFolderPath();
+        auto filePath = dataPath / iniFileName;
+
+        if (parser->WriteIniFile(filePath, bosEntries)) {
+            totalExported += bosEntries.size();
+            spdlog::info("BaseObjectSwapperExporter: Wrote {} entries to {}",
+                bosEntries.size(), iniFileName);
+        } else {
+            spdlog::error("BaseObjectSwapperExporter: Failed to write {}", iniFileName);
+        }
+    }
+
+    spdlog::info("BaseObjectSwapperExporter: Exported {} entries to {} INI files",
+        totalExported, groupedEntries.size());
+
+    return totalExported;
+}
+
+BOSTransformEntry BaseObjectSwapperExporter::TransformToBOSEntry(
+    const std::string& formKey,
+    const RE::NiTransform& transform,
+    bool isDeleted)
+{
+    BOSTransformEntry entry;
+    entry.formKeyString = formKey;
+    entry.position = transform.translate;
+    entry.rotation = MatrixToEulerDegrees(transform.rotate);
+    entry.scale = transform.scale;
+    entry.isDeleted = isDeleted;
+
+    // Populate metadata from game data
+    PopulateEntryMetadata(entry);
+
+    return entry;
+}
+
+void BaseObjectSwapperExporter::PopulateEntryMetadata(BOSTransformEntry& entry)
+{
+    // Parse the form key to get plugin name
+    auto parsed = FormKeyUtil::ParseFormKey(entry.formKeyString);
+    if (parsed) {
+        entry.pluginName = parsed->pluginName;
+    }
+
+    // Try to resolve to runtime FormID and get reference info
+    RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(entry.formKeyString);
+    if (runtimeFormId == 0) {
+        spdlog::trace("BaseObjectSwapperExporter: Could not resolve {} to runtime FormID",
+            entry.formKeyString);
+        return;
+    }
+
+    // Look up the form
+    auto* form = RE::TESForm::LookupByID(runtimeFormId);
+    if (!form) {
+        spdlog::trace("BaseObjectSwapperExporter: Form {:08X} not found", runtimeFormId);
+        return;
+    }
+
+    // Get editor ID
+    const char* editorId = form->GetFormEditorID();
+    if (editorId && editorId[0] != '\0') {
+        entry.editorId = editorId;
+    }
+
+    // Try to get display name if it's a reference
+    auto* ref = form->As<RE::TESObjectREFR>();
+    if (ref) {
+        // Get the display name (respects ExtraTextDisplayData)
+        const char* displayName = ref->GetDisplayFullName();
+        if (displayName && displayName[0] != '\0') {
+            entry.displayName = displayName;
+        }
+
+        // Get base object for additional metadata
+        auto* baseObj = ref->GetBaseObject();
+        if (baseObj) {
+            // If no editor ID on reference, try to get it from base object
+            if (entry.editorId.empty()) {
+                const char* baseEditorId = baseObj->GetFormEditorID();
+                if (baseEditorId && baseEditorId[0] != '\0') {
+                    entry.editorId = baseEditorId;
+                }
+            }
+
+            // Get mesh name from base object's model
+            auto* model = baseObj->As<RE::TESModel>();
+            if (model) {
+                const char* modelPath = model->GetModel();
+                if (modelPath && modelPath[0] != '\0') {
+                    entry.meshName = modelPath;
+                }
+            }
+        }
+    }
+
+    spdlog::trace("BaseObjectSwapperExporter: Metadata for {}: editorId='{}', name='{}', mesh='{}', plugin='{}'",
+        entry.formKeyString, entry.editorId, entry.displayName, entry.meshName, entry.pluginName);
+}
+
+RE::NiPoint3 BaseObjectSwapperExporter::MatrixToEulerDegrees(const RE::NiMatrix3& matrix)
+{
+    // Use CommonLib's built-in conversion method
+    RE::NiPoint3 eulerRadians;
+    matrix.ToEulerAnglesXYZ(eulerRadians);
+
+    // Convert radians to degrees
+    constexpr float RAD_TO_DEG = 180.0f / 3.14159265358979323846f;
+
+    return RE::NiPoint3(
+        eulerRadians.x * RAD_TO_DEG,
+        eulerRadians.y * RAD_TO_DEG,
+        eulerRadians.z * RAD_TO_DEG
+    );
+}
+
+std::unordered_map<std::string, std::vector<BOSTransformEntry>>
+BaseObjectSwapperExporter::GroupEntriesByLocation(
+    const std::vector<std::pair<std::string, const ChangedObjectRuntimeData*>>& entries)
+{
+    std::unordered_map<std::string, std::vector<BOSTransformEntry>> grouped;
+    size_t skippedCreated = 0;
+
+    for (const auto& [formKey, data] : entries) {
+        // Skip objects that were created by this mod (e.g., via copy/duplicate)
+        // BOS is for modifying existing world objects, not for spawning new ones
+        if (data->saveData.wasCreated) {
+            skippedCreated++;
+            spdlog::trace("BaseObjectSwapperExporter: Skipping created object {} (not suitable for BOS)",
+                formKey);
+            continue;
+        }
+
+        // Determine location name (use "Unknown" if not set)
+        std::string location = data->locationName;
+        if (location.empty()) {
+            location = "Unknown";
+        }
+
+        // Convert to BOS entry, passing the deleted flag from save data
+        BOSTransformEntry bosEntry = TransformToBOSEntry(
+            formKey,
+            data->currentTransform,
+            data->saveData.wasDeleted
+        );
+
+        grouped[location].push_back(std::move(bosEntry));
+    }
+
+    if (skippedCreated > 0) {
+        spdlog::info("BaseObjectSwapperExporter: Skipped {} created objects (not exportable to BOS)",
+            skippedCreated);
+    }
+
+    spdlog::trace("BaseObjectSwapperExporter: Grouped {} entries into {} locations",
+        entries.size() - skippedCreated, grouped.size());
+
+    return grouped;
+}
+
+} // namespace Persistence

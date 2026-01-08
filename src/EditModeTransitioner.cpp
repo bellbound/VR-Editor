@@ -1,0 +1,189 @@
+#include "EditModeTransitioner.h"
+#include "EditModeManager.h"
+#include "FrameCallbackDispatcher.h"
+#include "util/Raycast.h"
+#include "util/VRNodes.h"
+#include "grab/GrabSurfaceDetector.h"
+#include "visuals/ObjectHighlighter.h"
+#include "ui/SelectionMenu.h"
+#include "log.h"
+#include <cmath>
+
+EditModeTransitioner* EditModeTransitioner::GetSingleton()
+{
+    static EditModeTransitioner instance;
+    return &instance;
+}
+
+void EditModeTransitioner::Initialize()
+{
+    if (m_initialized) {
+        spdlog::warn("EditModeTransitioner already initialized");
+        return;
+    }
+
+    // Register for frame callbacks (always, not just in edit mode)
+    FrameCallbackDispatcher::GetSingleton()->Register(this, false);
+
+    // Register for trigger button presses
+    auto* inputManager = InputManager::GetSingleton();
+    if (inputManager->IsInitialized()) {
+        m_triggerCallbackId = inputManager->AddVrButtonCallback(
+            vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger),
+            [this](bool isLeft, bool isReleased, vr::EVRButtonId buttonId) {
+                return this->OnTriggerPressed(isLeft, isReleased, buttonId);
+            }
+        );
+    } else {
+        spdlog::warn("EditModeTransitioner: InputManager not initialized");
+    }
+
+    m_initialized = true;
+    spdlog::info("EditModeTransitioner initialized");
+}
+
+void EditModeTransitioner::Shutdown()
+{
+    if (!m_initialized) {
+        return;
+    }
+
+    // Unregister from frame callbacks
+    FrameCallbackDispatcher::GetSingleton()->Unregister(this);
+
+    // Unregister input callback
+    if (m_triggerCallbackId != InputManager::InvalidCallbackId) {
+        InputManager::GetSingleton()->RemoveVrButtonCallback(m_triggerCallbackId);
+        m_triggerCallbackId = InputManager::InvalidCallbackId;
+    }
+
+    m_initialized = false;
+    spdlog::info("EditModeTransitioner shutdown");
+}
+
+void EditModeTransitioner::OnFrameUpdate(float deltaTime)
+{
+    // Currently no per-frame logic needed
+    // The detection happens on trigger press
+}
+
+bool EditModeTransitioner::IsHandInsideObject(bool isLeft)
+{
+    // Get HMD and hand positions
+    auto* hmd = VRNodes::GetHMD();
+    auto* hand = isLeft ? VRNodes::GetLeftHand() : VRNodes::GetRightHand();
+
+    if (!hmd || !hand) {
+        return false;
+    }
+
+    RE::NiPoint3 hmdPos = hmd->world.translate;
+    RE::NiPoint3 handPos = hand->world.translate;
+
+    // Calculate direction and distance from HMD to hand
+    RE::NiPoint3 hmdToHand = handPos - hmdPos;
+    float distance = std::sqrt(hmdToHand.x * hmdToHand.x +
+                               hmdToHand.y * hmdToHand.y +
+                               hmdToHand.z * hmdToHand.z);
+
+    if (distance <= 0.0f) {
+        return false;
+    }
+
+    RE::NiPoint3 direction = {
+        hmdToHand.x / distance,
+        hmdToHand.y / distance,
+        hmdToHand.z / distance
+    };
+
+    // Step 1: Cast ray from HMD toward hand
+    // If we hit something before reaching the hand, we suspect the hand is inside an object
+    RaycastResult forwardResult = Raycast::CastRay(hmdPos, direction, distance);
+
+    if (!forwardResult.hit) {
+        // No hit on forward ray - hand is not inside anything
+        return false;
+    }
+
+    // We hit something before reaching the hand - hand is inside object
+    spdlog::trace("EditModeTransitioner: Forward ray hit at distance {} (hand distance {})",
+        forwardResult.distance, distance);
+    return true;
+}
+
+bool EditModeTransitioner::OnTriggerPressed(bool isLeft, bool isReleased, vr::EVRButtonId buttonId)
+{
+    // Only care about trigger press, not release
+    if (isReleased) {
+        return false;
+    }
+
+    // Check if hand is inside an object
+    bool insideObject = IsHandInsideObject(isLeft);
+
+    if (!insideObject) {
+        // Reset double-tap state if hand isn't inside object
+        m_hasLastTrigger = false;
+        return false;
+    }
+
+    // Hand is inside object - check for double-tap
+    auto now = std::chrono::steady_clock::now();
+
+    if (m_hasLastTrigger && m_lastTriggerIsLeft == isLeft && m_lastTriggerWasInsideObject) {
+        // Check if within double-tap threshold
+        float elapsed = std::chrono::duration<float>(now - m_lastTriggerTime).count();
+
+        if (elapsed < m_doubleTapThreshold) {
+            // Double-tap detected!
+            spdlog::info("EditModeTransitioner: Double-tap detected on {} hand while inside object!",
+                isLeft ? "left" : "right");
+
+            // Toggle edit mode
+            auto* editModeManager = EditModeManager::GetSingleton();
+            if (editModeManager->IsInEditMode()) {
+                spdlog::info("EditModeTransitioner: Exiting edit mode");
+
+                // Unhighlight all objects when exiting edit mode
+                ObjectHighlighter::UnhighlightAll();
+
+                // Close the selection menu (this also handles the exit)
+                SelectionMenu::GetSingleton()->OnEditModeExit();
+
+                editModeManager->Exit();
+            } else {
+                spdlog::info("EditModeTransitioner: Entering edit mode");
+
+                // Detect the object we're inside and highlight it
+                auto detection = Grab::GrabSurfaceDetector::DetectGrabbable(isLeft);
+                if (detection.canGrab && detection.hitRef) {
+                    if (auto* node = detection.hitRef->Get3D()) {
+                        ObjectHighlighter::Highlight(node);
+                        spdlog::info("EditModeTransitioner: Highlighted object {:08X}",
+                            detection.hitRef->GetFormID());
+                    }
+                }
+
+                editModeManager->Enter();
+
+                // Open the selection menu
+                SelectionMenu::GetSingleton()->OnEditModeEnter();
+            }
+
+            // Reset state after handling
+            m_hasLastTrigger = false;
+
+            // Consume the input
+            return true;
+        }
+    }
+
+    // Update state for next detection
+    m_lastTriggerTime = now;
+    m_lastTriggerIsLeft = isLeft;
+    m_lastTriggerWasInsideObject = insideObject;
+    m_hasLastTrigger = true;
+
+    // Don't consume first tap
+    return false;
+}
