@@ -34,15 +34,20 @@ void Shutdown();
 
 // Highlight a mesh with emissive glow effect
 // Returns true if successfully highlighted
-bool Highlight(RE::NiAVObject* target, const HighlightConfig& config = HighlightConfig{});
+// formId is optional but recommended - allows unhighlighting even if NiAVObject* changes
+bool Highlight(RE::NiAVObject* target, const HighlightConfig& config = HighlightConfig{}, RE::FormID formId = 0);
 
-// Remove highlight from a mesh
+// Remove highlight from a mesh (by node pointer)
 void Unhighlight(RE::NiAVObject* target);
+
+// Remove highlight by FormID (preferred - handles cases where NiAVObject* may have changed)
+void UnhighlightByFormId(RE::FormID formId);
 
 // Remove all highlights
 void UnhighlightAll();
 
 // Check if an object is currently highlighted
 bool IsHighlighted(RE::NiAVObject* target);
+bool IsHighlightedByFormId(RE::FormID formId);
 
 } // namespace ObjectHighlighter

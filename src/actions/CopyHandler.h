@@ -132,12 +132,10 @@ public:
         action.actionId = actionId;  // Use the same ID we registered with
         ActionHistoryRepository::GetSingleton()->Add(std::move(action));
 
-        // Unhighlight old selection
+        // Unhighlight old selection (use FormID for physics objects)
         for (const auto& info : selection) {
-            if (info.ref) {
-                if (auto* node = info.ref->Get3D()) {
-                    ObjectHighlighter::Unhighlight(node);
-                }
+            if (info.formId != 0) {
+                ObjectHighlighter::UnhighlightByFormId(info.formId);
             }
         }
 

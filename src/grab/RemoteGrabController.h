@@ -5,6 +5,7 @@
 #include "../util/PositioningUtil.h"
 #include "../util/Raycast.h"
 #include "TransformSmoother.h"
+#include "ThumbstickAccelerationHelper.h"
 #include "RemoteNPCPlacementManager.h"
 #include <RE/Skyrim.h>
 #include <vector>
@@ -95,12 +96,6 @@ private:
     // B-button callback for ground snap modifier
     bool OnBButtonPressed(bool isLeft, bool isReleased, vr::EVRButtonId buttonId);
 
-    // Calculate ground snap position for a given target position
-    // Returns true if ground was found, false otherwise
-    // outPosition: snapped position (directly below targetPos on ground)
-    // outNormal: surface normal at hit point (for computing Euler angles)
-    bool CalculateGroundSnap(const RE::NiPoint3& targetPos, RE::NiPoint3& outPosition, RE::NiPoint3& outNormal) const;
-
     // Get hand position and forward direction
     RE::NiPoint3 GetHandPosition() const;
     RE::NiPoint3 GetHandForward() const;
@@ -120,6 +115,14 @@ private:
 
     // Update ray visualization
     void UpdateRayVisualization();
+
+    // Split frame update into mode-specific methods
+    void UpdateNPCMode(float deltaTime);
+    void UpdateStandardMode(float deltaTime);
+
+    // Process thumbstick input with deadzone and axis isolation
+    // Returns: processed X and Y values (only dominant axis is non-zero)
+    void ProcessThumbstickInput(float& outX, float& outY) const;
 
     // Record all object transforms to action history
     void RecordActions();
@@ -153,10 +156,8 @@ private:
     float m_thumbstickX = 0.0f;             // Left/right for rotation
     float m_thumbstickY = 0.0f;             // Forward/back for distance
 
-    // Time-based acceleration state for Y-axis movement
-    float m_yHoldDuration = 0.0f;           // How long Y-axis has been held in same direction
-    float m_lastYDirection = 0.0f;          // Last Y direction: -1 (toward), 0 (neutral), +1 (away)
-    float m_currentSpeedMultiplier = 1.0f;  // Current interpolated speed multiplier
+    // Time-based acceleration helper (replaces manual acceleration state)
+    ThumbstickAccelerationHelper m_accelerationHelper;
 
     // Transform smoother for center position interpolation
     TransformSmoother m_smoother;
@@ -168,6 +169,19 @@ private:
     // Ground snap toggle state (press B to toggle on/off)
     // Resets to OFF when starting a new grab
     bool m_groundSnapEnabled = false;
+
+    // Group move mode - when enabled, touching objects are auto-included in selection
+    // Persists across grabs, toggled via UI button
+    static inline bool s_groupMoveEnabled = false;
+
+public:
+    // Toggle group move mode on/off
+    static void SetGroupMoveEnabled(bool enabled) { s_groupMoveEnabled = enabled; }
+    static bool IsGroupMoveEnabled() { return s_groupMoveEnabled; }
+
+    // Check if an object is a clutter/physics-enabled moveable object
+    // (plates, cups, books, etc. - not static architecture)
+    static bool IsClutterOrPhysicsObject(RE::TESObjectREFR* ref);
 };
 
 } // namespace Grab

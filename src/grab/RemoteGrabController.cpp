@@ -1,96 +1,26 @@
 #include "RemoteGrabController.h"
 #include "DeferredCollisionUpdateManager.h"
+#include "GroupMoveResolver.h"
+#include "RemoteGrabTransformCalculator.h"
 #include "../FrameCallbackDispatcher.h"
 #include "../actions/ActionHistoryRepository.h"
 #include "../selection/SelectionState.h"
 #include "../selection/DelayedHighlightRefreshManager.h"
 #include "../util/VRNodes.h"
 #include "../util/PositioningUtil.h"
-#include "../util/TouchingObjectsFinder.h"
+#include "../util/RotationMath.h"
 #include "../visuals/RaycastRenderer.h"
 #include "../visuals/ObjectHighlighter.h"
 #include "../log.h"
 #include <cmath>
 #include <limits>
 
-namespace {
-    // Extract Z rotation angle from a rotation matrix
-    // For a pure Z rotation matrix, this gives the exact angle
-    float ExtractZRotation(const RE::NiMatrix3& m) {
-        return std::atan2(m.entry[1][0], m.entry[0][0]);
-    }
-
-    // Build rotation matrix from Euler angles (Skyrim's ZYX order)
-    // angles.x = pitch (X rotation), angles.y = roll (Y rotation), angles.z = yaw (Z rotation)
-    RE::NiMatrix3 EulerToMatrix(const RE::NiPoint3& angles) {
-        float cx = std::cos(angles.x);
-        float sx = std::sin(angles.x);
-        float cy = std::cos(angles.y);
-        float sy = std::sin(angles.y);
-        float cz = std::cos(angles.z);
-        float sz = std::sin(angles.z);
-
-        RE::NiMatrix3 result;
-        // ZYX rotation order: first Z (yaw), then Y (roll), then X (pitch)
-        result.entry[0][0] = cy * cz;
-        result.entry[0][1] = -cy * sz;
-        result.entry[0][2] = sy;
-
-        result.entry[1][0] = sx * sy * cz + cx * sz;
-        result.entry[1][1] = -sx * sy * sz + cx * cz;
-        result.entry[1][2] = -sx * cy;
-
-        result.entry[2][0] = -cx * sy * cz + sx * sz;
-        result.entry[2][1] = cx * sy * sz + sx * cz;
-        result.entry[2][2] = cx * cy;
-
-        return result;
-    }
-
-    // Build a rotation matrix for rotation around Z axis
-    RE::NiMatrix3 RotationAroundZ(float angle) {
-        RE::NiMatrix3 result;
-        float c = std::cos(angle);
-        float s = std::sin(angle);
-
-        result.entry[0][0] = c;
-        result.entry[0][1] = -s;
-        result.entry[0][2] = 0.0f;
-
-        result.entry[1][0] = s;
-        result.entry[1][1] = c;
-        result.entry[1][2] = 0.0f;
-
-        result.entry[2][0] = 0.0f;
-        result.entry[2][1] = 0.0f;
-        result.entry[2][2] = 1.0f;
-
-        return result;
-    }
-
-    // Rotate a point around the Z axis at a given origin
-    RE::NiPoint3 RotatePointAroundZ(const RE::NiPoint3& point, const RE::NiPoint3& origin, float angle) {
-        float c = std::cos(angle);
-        float s = std::sin(angle);
-
-        // Translate to origin
-        float dx = point.x - origin.x;
-        float dy = point.y - origin.y;
-
-        // Rotate
-        float rx = dx * c - dy * s;
-        float ry = dx * s + dy * c;
-
-        // Translate back
-        return RE::NiPoint3{
-            origin.x + rx,
-            origin.y + ry,
-            point.z  // Z unchanged for rotation around Z axis
-        };
-    }
-} // anonymous namespace
-
 namespace Grab {
+
+// Bring rotation math utilities into scope
+using Util::RotationMath::ExtractZRotation;
+using Util::RotationMath::EulerToMatrix;
+using Util::RotationMath::RotatePointAroundZ;
 
 RemoteGrabController* RemoteGrabController::GetSingleton()
 {
@@ -220,36 +150,10 @@ void RemoteGrabController::OnEnter()
         return;
     }
 
-    // AUTO-INCLUDE TOUCHING OBJECTS:
+    // AUTO-INCLUDE TOUCHING OBJECTS (Group Move):
     // Before processing the grab, find objects sitting on/touching the selection
     // and add them to the selection so they move together as a group.
-    // Skip this for NPC mode (single NPC selection only).
-    bool isNPCOnlySelection = (selections.size() == 1 && RemoteNPCPlacementManager::IsNPC(selections[0].ref));
-
-    if (!isNPCOnlySelection) {
-        // Build list of current selection refs (excluding NPCs)
-        std::vector<RE::TESObjectREFR*> currentRefs;
-        currentRefs.reserve(selections.size());
-        for (const auto& sel : selections) {
-            if (sel.ref && !RemoteNPCPlacementManager::IsNPC(sel.ref)) {
-                currentRefs.push_back(sel.ref);
-            }
-        }
-
-        if (!currentRefs.empty()) {
-            Util::TouchingObjectsFinder::Config config;
-            config.aabbExpansion = 5.0f;      // Expand AABB by 5 units for "touching" detection
-            config.maxSearchRadius = 300.0f;  // Search within 300 units of selection
-            config.clutterOnly = true;        // Only include clutter-type objects
-            config.includeProps = true;       // Also include props
-            config.maxTouchingObjects = 20;   // Cap at 20 additional objects
-
-            size_t added = Util::TouchingObjectsFinder::AddTouchingObjectsToSelection(currentRefs, config);
-            if (added > 0) {
-                spdlog::info("RemoteGrabController::OnEnter: Auto-included {} touching objects", added);
-            }
-        }
-    }
+    GroupMoveResolver::AutoIncludeTouchingObjects(selections, s_groupMoveEnabled);
 
     // Re-fetch selection after potentially adding touching objects
     const auto& updatedSelections = selectionState->GetSelection();
@@ -444,10 +348,8 @@ void RemoteGrabController::OnExit()
     m_thumbstickX = 0.0f;
     m_thumbstickY = 0.0f;
 
-    // Reset acceleration state
-    m_yHoldDuration = 0.0f;
-    m_lastYDirection = 0.0f;
-    m_currentSpeedMultiplier = 1.0f;
+    // Reset acceleration helper
+    m_accelerationHelper.Reset();
 
     // Reset ground snap toggle
     m_groundSnapEnabled = false;
@@ -459,109 +361,87 @@ void RemoteGrabController::OnFrameUpdate(float deltaTime)
         return;
     }
 
-    // NPC mode has simpler logic - no rotation, no multi-object handling
     if (m_isNPCMode) {
-        auto* npcManager = RemoteNPCPlacementManager::GetSingleton();
-        if (!npcManager->IsActive()) {
-            spdlog::warn("RemoteGrabController: NPC manager became inactive, exiting");
-            OnExit();
-            return;
-        }
+        UpdateNPCMode(deltaTime);
+    } else {
+        UpdateStandardMode(deltaTime);
+    }
 
-        // Only use Y-axis for distance (no rotation for NPCs)
-        float absY = std::abs(m_thumbstickY);
-        float stickY = 0.0f;
+    UpdateRayVisualization();
+}
 
-        if (absY > kThumbstickDeadzone) {
-            float sign = (m_thumbstickY > 0.0f) ? 1.0f : -1.0f;
-            stickY = sign * (absY - kThumbstickDeadzone) / (1.0f - kThumbstickDeadzone);
-        }
+void RemoteGrabController::ProcessThumbstickInput(float& outX, float& outY) const
+{
+    // Apply deadzone with axis isolation to prevent accidental dual-axis activation
+    // Only the dominant axis (X or Y) is active; the other is zeroed
+    float absX = std::abs(m_thumbstickX);
+    float absY = std::abs(m_thumbstickY);
 
-        // Time-based acceleration for Y-axis movement (NPC mode)
-        float targetMultiplier = 1.0f;
-        float currentDirection = 0.0f;
+    outX = 0.0f;
+    outY = 0.0f;
 
-        if (std::abs(stickY) > 0.01f) {
-            currentDirection = (stickY > 0.0f) ? 1.0f : -1.0f;
-
-            if (currentDirection == m_lastYDirection) {
-                m_yHoldDuration += deltaTime;
-            } else {
-                m_yHoldDuration = deltaTime;
-            }
-
-            // Fast mode activates when: held for threshold OR object is far away
-            bool shouldUseFastMode = (m_yHoldDuration >= kFastModeThreshold) ||
-                                      (m_distance > kFarDistanceThreshold);
-
-            if (shouldUseFastMode) {
-                bool isApproaching = (stickY < 0.0f);
-                bool isTooClose = (m_distance <= kSlowdownDistance);
-
-                if (isApproaching && isTooClose) {
-                    targetMultiplier = 1.0f;
-                } else {
-                    targetMultiplier = kFastMoveMultiplier;
-                }
-            }
+    if (absX > kThumbstickDeadzone || absY > kThumbstickDeadzone) {
+        if (absX > absY) {
+            // X-axis (rotation) is dominant - remap [deadzone, 1.0] to [0.0, 1.0]
+            float sign = (m_thumbstickX > 0.0f) ? 1.0f : -1.0f;
+            outX = sign * (absX - kThumbstickDeadzone) / (1.0f - kThumbstickDeadzone);
         } else {
-            m_yHoldDuration = 0.0f;
-            currentDirection = 0.0f;
-            targetMultiplier = 1.0f;
+            // Y-axis (distance) is dominant - remap [deadzone, 1.0] to [0.0, 1.0]
+            float sign = (m_thumbstickY > 0.0f) ? 1.0f : -1.0f;
+            outY = sign * (absY - kThumbstickDeadzone) / (1.0f - kThumbstickDeadzone);
         }
+    }
+}
 
-        m_lastYDirection = currentDirection;
-
-        // Smooth interpolation of speed multiplier
-        if (m_currentSpeedMultiplier != targetMultiplier) {
-            float transitionSpeed = 1.0f / kSpeedTransitionTime;
-            if (m_currentSpeedMultiplier < targetMultiplier) {
-                m_currentSpeedMultiplier += transitionSpeed * deltaTime;
-                if (m_currentSpeedMultiplier > targetMultiplier) {
-                    m_currentSpeedMultiplier = targetMultiplier;
-                }
-            } else {
-                m_currentSpeedMultiplier -= transitionSpeed * deltaTime;
-                if (m_currentSpeedMultiplier < targetMultiplier) {
-                    m_currentSpeedMultiplier = targetMultiplier;
-                }
-            }
-        }
-
-        // Update distance with accelerated speed
-        m_distance += stickY * kMoveSpeed * m_currentSpeedMultiplier * deltaTime;
-        if (m_distance < kMinDistance) {
-            m_distance = kMinDistance;
-        }
-
-        // Calculate target position
-        RE::NiPoint3 targetCenter = CalculateTargetPosition();
-
-        // Set up target transform for smoother (no rotation)
-        RE::NiTransform target;
-        target.translate = targetCenter;
-        target.rotate = RE::NiMatrix3();  // Identity - no rotation
-        target.scale = 1.0f;
-
-        // Smooth toward target
-        m_smoother.SetTarget(target);
-        m_smoother.Update(deltaTime);
-
-        // Get smoothed position
-        RE::NiTransform smoothed = m_smoother.GetCurrent();
-
-        // Update NPC position via the manager
-        npcManager->UpdatePosition(smoothed.translate);
-
-        // Store current center for ray visualization
-        m_centerPoint = smoothed.translate;
-
-        // Update ray visualization
-        UpdateRayVisualization();
+void RemoteGrabController::UpdateNPCMode(float deltaTime)
+{
+    auto* npcManager = RemoteNPCPlacementManager::GetSingleton();
+    if (!npcManager->IsActive()) {
+        spdlog::warn("RemoteGrabController: NPC manager became inactive, exiting");
+        OnExit();
         return;
     }
 
-    // Standard object mode
+    // Only use Y-axis for distance (no rotation for NPCs)
+    float stickX, stickY;
+    ProcessThumbstickInput(stickX, stickY);
+
+    // NPC mode: no rotation, distance only
+    // Configure acceleration for NPC mode (no full-throttle requirement)
+    ThumbstickAccelerationHelper::Config accelConfig;
+    accelConfig.fastModeThreshold = kFastModeThreshold;
+    accelConfig.farDistanceThreshold = kFarDistanceThreshold;
+    accelConfig.slowdownDistance = kSlowdownDistance;
+    accelConfig.fastMoveMultiplier = kFastMoveMultiplier;
+    accelConfig.speedTransitionTime = kSpeedTransitionTime;
+    accelConfig.requireFullThrottle = false;  // NPC mode: accelerate at any input level
+
+    float speedMultiplier = m_accelerationHelper.Update(stickY, m_distance, deltaTime, accelConfig);
+
+    // Update distance with accelerated speed
+    m_distance += stickY * kMoveSpeed * speedMultiplier * deltaTime;
+    if (m_distance < kMinDistance) {
+        m_distance = kMinDistance;
+    }
+
+    // Calculate target position and smooth
+    RE::NiTransform target;
+    target.translate = CalculateTargetPosition();
+    target.rotate = RE::NiMatrix3();  // Identity - no rotation for NPCs
+    target.scale = 1.0f;
+
+    m_smoother.SetTarget(target);
+    m_smoother.Update(deltaTime);
+
+    RE::NiTransform smoothed = m_smoother.GetCurrent();
+
+    // Update NPC position via the manager
+    npcManager->UpdatePosition(smoothed.translate);
+    m_centerPoint = smoothed.translate;
+}
+
+void RemoteGrabController::UpdateStandardMode(float deltaTime)
+{
     // Validate objects still exist
     bool anyInvalid = false;
     for (const auto& obj : m_objects) {
@@ -576,92 +456,24 @@ void RemoteGrabController::OnFrameUpdate(float deltaTime)
         return;
     }
 
-    // Apply deadzone with axis isolation to prevent accidental dual-axis activation
-    // Only the dominant axis (X or Y) is active; the other is zeroed
-    float absX = std::abs(m_thumbstickX);
-    float absY = std::abs(m_thumbstickY);
+    // Process thumbstick input with deadzone and axis isolation
+    float stickX, stickY;
+    ProcessThumbstickInput(stickX, stickY);
 
-    float stickX = 0.0f;
-    float stickY = 0.0f;
+    // Configure acceleration for standard mode (require full throttle)
+    ThumbstickAccelerationHelper::Config accelConfig;
+    accelConfig.fastModeThreshold = kFastModeThreshold;
+    accelConfig.farDistanceThreshold = kFarDistanceThreshold;
+    accelConfig.slowdownDistance = kSlowdownDistance;
+    accelConfig.fastMoveMultiplier = kFastMoveMultiplier;
+    accelConfig.speedTransitionTime = kSpeedTransitionTime;
+    accelConfig.requireFullThrottle = true;
+    accelConfig.fullThrottleThreshold = 0.92f;
 
-    // Determine which axis is dominant and apply it exclusively
-    if (absX > kThumbstickDeadzone || absY > kThumbstickDeadzone) {
-        if (absX > absY) {
-            // X-axis (rotation) is dominant - remap [deadzone, 1.0] to [0.0, 1.0]
-            float sign = (m_thumbstickX > 0.0f) ? 1.0f : -1.0f;
-            stickX = sign * (absX - kThumbstickDeadzone) / (1.0f - kThumbstickDeadzone);
-        } else {
-            // Y-axis (distance) is dominant - remap [deadzone, 1.0] to [0.0, 1.0]
-            float sign = (m_thumbstickY > 0.0f) ? 1.0f : -1.0f;
-            stickY = sign * (absY - kThumbstickDeadzone) / (1.0f - kThumbstickDeadzone);
-        }
-    }
-
-    // Time-based acceleration for Y-axis movement
-    // Track hold duration and determine target speed multiplier
-    float targetMultiplier = 1.0f;
-    float currentDirection = 0.0f;
-
-    if (std::abs(stickY) > 0.01f) {
-        currentDirection = (stickY > 0.0f) ? 1.0f : -1.0f;
-
-        // Check if direction changed or same direction
-        if (currentDirection == m_lastYDirection && std::abs(stickY) > 0.92f) {
-            // Same direction - accumulate hold duration
-            m_yHoldDuration += deltaTime;
-        } else {
-            // Direction changed - reset hold duration
-            m_yHoldDuration = deltaTime;
-        }
-
-        // Determine target speed multiplier
-        // Fast mode activates when: held for threshold OR object is far away
-        bool shouldUseFastMode = (m_yHoldDuration >= kFastModeThreshold) ||
-                                  (m_distance > kFarDistanceThreshold);
-
-        if (shouldUseFastMode) {
-            // Fast mode conditions:
-            // - NOT approaching player while close (within slowdown distance)
-            bool isApproaching = (stickY < 0.0f);  // Negative Y = toward player
-            bool isTooClose = (m_distance <= kSlowdownDistance);
-
-            if (isApproaching && isTooClose) {
-                // Moving toward player and close - force slow mode
-                targetMultiplier = 1.0f;
-            } else {
-                // Normal fast mode
-                targetMultiplier = kFastMoveMultiplier;
-            }
-        }
-    } else {
-        // Input released - reset to normal speed immediately
-        m_yHoldDuration = 0.0f;
-        currentDirection = 0.0f;
-        targetMultiplier = 1.0f;
-    }
-
-    m_lastYDirection = currentDirection;
-
-    // Smooth interpolation of speed multiplier
-    if (m_currentSpeedMultiplier != targetMultiplier) {
-        float transitionSpeed = 1.0f / kSpeedTransitionTime;
-        if (m_currentSpeedMultiplier < targetMultiplier) {
-            m_currentSpeedMultiplier += transitionSpeed * deltaTime;
-            if (m_currentSpeedMultiplier > targetMultiplier) {
-                m_currentSpeedMultiplier = targetMultiplier;
-            }
-        } else {
-            m_currentSpeedMultiplier -= transitionSpeed * deltaTime;
-            if (m_currentSpeedMultiplier < targetMultiplier) {
-                m_currentSpeedMultiplier = targetMultiplier;
-            }
-        }
-    }
+    float speedMultiplier = m_accelerationHelper.Update(stickY, m_distance, deltaTime, accelConfig);
 
     // Update distance with accelerated speed
-    m_distance += stickY * kMoveSpeed * m_currentSpeedMultiplier * deltaTime;
-
-    // Enforce minimum distance
+    m_distance += stickY * kMoveSpeed * speedMultiplier * deltaTime;
     if (m_distance < kMinDistance) {
         m_distance = kMinDistance;
     }
@@ -669,34 +481,21 @@ void RemoteGrabController::OnFrameUpdate(float deltaTime)
     // Update Z rotation based on thumbstick X
     m_zRotation += stickX * kRotateSpeed * deltaTime;
 
-    // Calculate target center position (at end of ray)
-    // Note: Ground snap is applied per-object in UpdateAllObjects, not to the center
-    RE::NiPoint3 targetCenter = CalculateTargetPosition();
-
-    // Calculate target rotation (Z rotation from thumbstick)
-    RE::NiMatrix3 targetRotation = RotationAroundZ(m_zRotation);
-
-    // Set up target transform for smoother
+    // Calculate target center position and rotation
     RE::NiTransform target;
-    target.translate = targetCenter;
-    target.rotate = targetRotation;
+    target.translate = CalculateTargetPosition();
+    target.rotate = PositioningUtil::RotationAroundZ(m_zRotation);
     target.scale = 1.0f;
 
     // Smooth toward target
     m_smoother.SetTarget(target);
     m_smoother.Update(deltaTime);
 
-    // Get smoothed values
     RE::NiTransform smoothed = m_smoother.GetCurrent();
 
     // Update all objects
     UpdateAllObjects(smoothed.translate, smoothed.rotate);
-
-    // Store current center for ray visualization
     m_centerPoint = smoothed.translate;
-
-    // Update ray visualization
-    UpdateRayVisualization();
 }
 
 RE::NiPoint3 RemoteGrabController::GetHandPosition() const
@@ -784,7 +583,6 @@ void RemoteGrabController::ApplyTransformToObject(RE::TESObjectREFR* ref, const 
 void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const RE::NiMatrix3& rotation)
 {
     // Extract the smoothed Z angle from the rotation matrix
-    // This ensures both orbital position and object rotation use the SAME smoothed value
     float smoothedAngle = ExtractZRotation(rotation);
 
     for (auto& obj : m_objects) {
@@ -792,79 +590,14 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
             continue;
         }
 
-        RE::NiTransform newTransform;
-        newTransform.scale = obj.initialTransform.scale;
+        // Use centralized transform calculator
+        ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
+            obj, centerPos, smoothedAngle, m_groundSnapEnabled);
 
-        // Scene graph style rotation: the entire group rotates as one unit
-        // Each object both orbits around the center AND rotates its orientation
-
-        // Rotate the offset around Z axis (orbital motion around center)
-        // Uses smoothedAngle to stay in sync with object rotation
-        RE::NiPoint3 rotatedOffset = RotatePointAroundZ(
-            RE::NiPoint3{obj.offsetFromCenter.x, obj.offsetFromCenter.y, 0},
-            RE::NiPoint3{0, 0, 0},
-            smoothedAngle
-        );
-        rotatedOffset.z = obj.offsetFromCenter.z;
-
-        // Calculate "floating" position = center + rotated offset
-        RE::NiPoint3 floatingPos = {
-            centerPos.x + rotatedOffset.x,
-            centerPos.y + rotatedOffset.y,
-            centerPos.z + rotatedOffset.z
-        };
-
-        // Calculate the lossless Euler angles for game data update
-        // This is the key fix: we MUST update game rotation data, not just the 3D node
-        // The 3D node's world.rotate is a computed property that gets overwritten by
-        // Update3DPosition(), so we need the angle in game data for it to persist.
-        // Note: We use NEGATIVE smoothedAngle to match the matrix rotation direction
-        RE::NiPoint3 eulerAngles = {
-            obj.initialEulerAngles.x,                    // Pitch unchanged
-            obj.initialEulerAngles.y,                    // Roll unchanged
-            obj.initialEulerAngles.z - smoothedAngle     // Yaw -= Z rotation delta (negated for correct direction)
-        };
-
-        // Ground snap mode: snap EACH object individually to the ground below it
-        if (m_groundSnapEnabled) {
-            RE::NiPoint3 groundPos;
-            RE::NiPoint3 surfaceNormal;
-
-            // Cast ray down from THIS object's floating position
-            if (CalculateGroundSnap(floatingPos, groundPos, surfaceNormal)) {
-                // Ground found - snap this object to its own ground point
-                newTransform.translate = groundPos;
-
-                // LOSSLESS EULER PATH: Compute Euler angles directly from surface normal
-                // - Pitch and roll come from the surface normal (how tilted the ground is)
-                // - Yaw is preserved from original + delta (no Matrix→Euler conversion!)
-                float preservedYaw = obj.initialEulerAngles.z - smoothedAngle;
-                eulerAngles = PositioningUtil::SurfaceNormalToEuler(surfaceNormal, preservedYaw);
-
-                // Build rotation matrix from these Euler angles for visual updates
-                newTransform.rotate = EulerToMatrix(eulerAngles);
-            } else {
-                // No ground found for this object - use floating position with normal rotation
-                newTransform.translate = floatingPos;
-                RE::NiMatrix3 deltaRotation = RotationAroundZ(-smoothedAngle);
-                newTransform.rotate = PositioningUtil::MultiplyMatrices(deltaRotation, obj.initialTransform.rotate);
-            }
-        } else {
-            // Normal mode: use floating position
-            newTransform.translate = floatingPos;
-            // Apply Z rotation via matrix multiplication to preserve original orientation exactly
-            // This avoids lossy Matrix→Euler→Matrix round-trip that causes rotation snapping
-            // R_new = R_z(-angle) * R_original
-            // Note: Use NEGATIVE angle to rotate objects in the intuitive direction
-            RE::NiMatrix3 deltaRotation = RotationAroundZ(-smoothedAngle);
-            newTransform.rotate = PositioningUtil::MultiplyMatrices(deltaRotation, obj.initialTransform.rotate);
-        }
-
-        ApplyTransformToObject(obj.ref, newTransform);
+        ApplyTransformToObject(obj.ref, computed.transform);
 
         // Update game's angle data so rotation persists through Update3DPosition()
-        // This is lossless for normal mode (initial + delta), only lossy for ground snap
-        PositioningUtil::SetAngleNative(obj.ref, eulerAngles);
+        PositioningUtil::SetAngleNative(obj.ref, computed.eulerAngles);
     }
 }
 
@@ -890,12 +623,9 @@ void RemoteGrabController::UpdateRayVisualization()
 
 void RemoteGrabController::RecordActions()
 {
-    // Build a list of all transforms that had meaningful movement
     std::vector<Actions::SingleTransform> transforms;
     transforms.reserve(m_objects.size());
 
-    // Use our computed transform, not the engine's reconstruction from Get3D()->world
-    // This ensures undo/redo uses the exact same rotation we intended
     RE::NiTransform smoothed = m_smoother.GetCurrent();
     float smoothedAngle = ExtractZRotation(smoothed.rotate);
 
@@ -904,51 +634,22 @@ void RemoteGrabController::RecordActions()
             continue;
         }
 
-        // Compute final transform the same way UpdateAllObjects does
-        RE::NiTransform finalTransform;
-        finalTransform.scale = obj.initialTransform.scale;
-
-        RE::NiPoint3 rotatedOffset = RotatePointAroundZ(
-            RE::NiPoint3{obj.offsetFromCenter.x, obj.offsetFromCenter.y, 0},
-            RE::NiPoint3{0, 0, 0},
-            smoothedAngle
-        );
-        rotatedOffset.z = obj.offsetFromCenter.z;
-
-        finalTransform.translate = {
-            smoothed.translate.x + rotatedOffset.x,
-            smoothed.translate.y + rotatedOffset.y,
-            smoothed.translate.z + rotatedOffset.z
-        };
-
-        // Apply Z rotation via matrix multiplication to preserve original orientation exactly
-        // R_new = R_z(-angle) * R_original (negated for correct rotation direction)
-        RE::NiMatrix3 deltaRotation = RotationAroundZ(-smoothedAngle);
-        finalTransform.rotate = PositioningUtil::MultiplyMatrices(deltaRotation, obj.initialTransform.rotate);
+        // Use centralized transform calculator (always use floating, not ground-snapped for records)
+        ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
+            obj, smoothed.translate, smoothedAngle, false);
 
         // Check if there was meaningful movement
-        RE::NiPoint3 posDiff = {
-            finalTransform.translate.x - obj.initialTransform.translate.x,
-            finalTransform.translate.y - obj.initialTransform.translate.y,
-            finalTransform.translate.z - obj.initialTransform.translate.z
-        };
-        float distSq = posDiff.x * posDiff.x + posDiff.y * posDiff.y + posDiff.z * posDiff.z;
+        float distSq = Util::RotationMath::DistanceSquared(
+            computed.transform.translate, obj.initialTransform.translate);
 
         // Only include if movement was significant (> 1 unit)
         if (distSq >= 1.0f) {
             Actions::SingleTransform st;
             st.formId = obj.formId;
             st.initialTransform = obj.initialTransform;
-            st.changedTransform = finalTransform;
-
-            // Euler angles for lossless undo/redo (avoids lossy Matrix→Euler conversion)
-            // Note: We use NEGATIVE smoothedAngle to match the matrix rotation direction
+            st.changedTransform = computed.transform;
             st.initialEulerAngles = obj.initialEulerAngles;
-            st.changedEulerAngles = {
-                obj.initialEulerAngles.x,                    // Pitch unchanged
-                obj.initialEulerAngles.y,                    // Roll unchanged
-                obj.initialEulerAngles.z - smoothedAngle     // Yaw -= Z rotation delta (negated for correct direction)
-            };
+            st.changedEulerAngles = computed.eulerAngles;
 
             transforms.push_back(st);
         }
@@ -959,17 +660,14 @@ void RemoteGrabController::RecordActions()
         return;
     }
 
-    // Record action for undo
     auto* history = Actions::ActionHistoryRepository::GetSingleton();
 
     if (transforms.size() == 1) {
-        // Single object - use single transform action
         const auto& t = transforms[0];
         history->AddTransform(t.formId, t.initialTransform, t.changedTransform,
                               t.initialEulerAngles, t.changedEulerAngles);
         spdlog::info("RemoteGrabController: Recorded transform action for {:08X}", t.formId);
     } else {
-        // Multiple objects - use multi-transform action
         history->AddMultiTransform(std::move(transforms));
         spdlog::info("RemoteGrabController: Recorded multi-transform action for {} objects", transforms.size());
     }
@@ -977,10 +675,6 @@ void RemoteGrabController::RecordActions()
 
 void RemoteGrabController::FinalizePositions()
 {
-    // Use the current smoothed transform - DON'T read from Get3D()->world!
-    // Reading from the 3D node gives us the engine's matrix reconstruction from
-    // stored Euler angles, which can drift from our intended rotation due to
-    // matrix↔euler conversion differences.
     RE::NiTransform smoothed = m_smoother.GetCurrent();
     float smoothedAngle = ExtractZRotation(smoothed.rotate);
 
@@ -991,62 +685,28 @@ void RemoteGrabController::FinalizePositions()
             continue;
         }
 
-        // Compute final position the same way UpdateAllObjects does
-        // Rotate the offset around Z axis (orbital motion around center)
-        RE::NiPoint3 rotatedOffset = RotatePointAroundZ(
-            RE::NiPoint3{obj.offsetFromCenter.x, obj.offsetFromCenter.y, 0},
-            RE::NiPoint3{0, 0, 0},
-            smoothedAngle
-        );
-        rotatedOffset.z = obj.offsetFromCenter.z;
-
-        // New position = center + rotated offset
-        RE::NiPoint3 finalPosition = {
-            smoothed.translate.x + rotatedOffset.x,
-            smoothed.translate.y + rotatedOffset.y,
-            smoothed.translate.z + rotatedOffset.z
-        };
-
-        // LOSSLESS ROTATION: Use original Euler angles - Z delta (negated)
-        // This avoids the lossy Matrix→Euler conversion entirely!
-        // We captured initialEulerAngles directly from game data in OnEnter(),
-        // so subtracting the Z delta gives us exact final angles without any conversion.
-        // Note: We use NEGATIVE smoothedAngle to match the matrix rotation direction
-        RE::NiPoint3 finalAngles = {
-            obj.initialEulerAngles.x,                    // Pitch unchanged
-            obj.initialEulerAngles.y,                    // Roll unchanged
-            obj.initialEulerAngles.z - smoothedAngle     // Yaw -= Z rotation delta (negated for correct direction)
-        };
+        // Use centralized transform calculator (always floating, not ground-snapped for finalization)
+        ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
+            obj, smoothed.translate, smoothedAngle, false);
 
         // Sync game data with final position and angles
-        obj.ref->SetPosition(finalPosition);
-        obj.ref->SetAngle(finalAngles);
+        obj.ref->SetPosition(computed.transform.translate);
+        obj.ref->SetAngle(computed.eulerAngles);
         obj.ref->Update3DPosition(true);
 
         spdlog::info("RemoteGrabController: Finalized {:08X} with lossless Euler (deltaZ={:.3f})",
             obj.formId, smoothedAngle);
 
-        // Build finalTransform for deferred manager (it stores transform for later use)
-        RE::NiTransform finalTransform;
-        finalTransform.translate = finalPosition;
-        finalTransform.rotate = PositioningUtil::MultiplyMatrices(
-            RotationAroundZ(-smoothedAngle), obj.initialTransform.rotate);
-        finalTransform.scale = obj.initialTransform.scale;
-
         // Check if player is standing on this object - if so, defer the collision update
-        // to prevent the player from falling through during Disable/Enable
-        if (deferredManager->RegisterForDeferredUpdate(obj.ref, finalTransform)) {
-            // Object registered for deferred update - skip immediate Disable/Enable
+        if (deferredManager->RegisterForDeferredUpdate(obj.ref, computed.transform)) {
             spdlog::info("RemoteGrabController: Deferring collision update for {:08X} (player standing on it)",
                 obj.formId);
         } else {
-            // Player is not on this object - safe to update immediately
             // Disable/Enable cycle forces Havok to rebuild collision at new position
             obj.ref->Disable();
-            obj.ref->Enable(false);  // false = don't reset inventory
+            obj.ref->Enable(false);
 
             // Schedule delayed highlight refresh after disable/enable destroys the 3D scene graph
-            // The delay (2.0s) allows the engine to fully reconstruct the 3D representation
             Selection::DelayedHighlightRefreshManager::GetSingleton()->ScheduleRefresh(obj.ref);
         }
     }
@@ -1097,37 +757,62 @@ void RemoteGrabController::RestoreCollisionsOnExit()
     }
 }
 
-bool RemoteGrabController::CalculateGroundSnap(const RE::NiPoint3& targetPos, RE::NiPoint3& outPosition, RE::NiPoint3& outNormal) const
+bool RemoteGrabController::IsClutterOrPhysicsObject(RE::TESObjectREFR* ref)
 {
-    // Cast ray straight down from target position
-    const RE::NiPoint3 downDirection = {0.0f, 0.0f, -1.0f};
-    RaycastResult result = Raycast::CastRay(targetPos, downDirection, kGroundRayMaxDistance);
-
-    if (!result.hit) {
-        spdlog::trace("RemoteGrabController: Ground snap raycast found no ground within {} units", kGroundRayMaxDistance);
+    if (!ref) {
         return false;
     }
 
-    // Set output position to the hit point on the ground
-    outPosition = result.hitPoint;
-
-    // Return the surface normal for lossless Euler computation
-    // Normalize in case the raycast returns an unnormalized normal
-    float len = std::sqrt(result.hitNormal.x * result.hitNormal.x +
-                          result.hitNormal.y * result.hitNormal.y +
-                          result.hitNormal.z * result.hitNormal.z);
-    if (len > 0.001f) {
-        outNormal = {
-            result.hitNormal.x / len,
-            result.hitNormal.y / len,
-            result.hitNormal.z / len
-        };
-    } else {
-        // Default to world up if normal is invalid
-        outNormal = {0.0f, 0.0f, 1.0f};
+    // Check if object has a collision layer indicating it's a physics/clutter object
+    auto* node = ref->Get3D();
+    if (!node) {
+        return false;
     }
 
-    return true;
+    // Check for bhkNiCollisionObject (Havok physics collision)
+    auto* collision = node->GetCollisionObject();
+    if (!collision) {
+        return false;  // No collision = not a physics object
+    }
+
+    // Try to get the rigid body to check motion type
+    auto* bhkCollision = skyrim_cast<RE::bhkNiCollisionObject*>(collision);
+    if (!bhkCollision || !bhkCollision->body) {
+        return false;
+    }
+
+    auto* rigidBody = bhkCollision->body.get();
+    if (!rigidBody) {
+        return false;
+    }
+
+    // Get the underlying Havok rigid body
+    auto* hkBody = rigidBody->GetRigidBody();
+    if (!hkBody) {
+        return false;
+    }
+
+    // Check motion type - clutter objects are typically DYNAMIC or SPHERE_INERTIA
+    auto motionType = hkBody->GetMotionType();
+
+    // Motion types that indicate physics-enabled moveable objects:
+    // - DYNAMIC: Fully simulated physics
+    // - SPHERE_INERTIA: Simplified physics (common for clutter)
+    // - BOX_INERTIA: Simplified physics (common for clutter)
+    // - KEYFRAMED: Can be moved by animation/script
+    if (motionType == RE::hkpMotion::MotionType::kDynamic ||
+        motionType == RE::hkpMotion::MotionType::kSphereInertia ||
+        motionType == RE::hkpMotion::MotionType::kBoxInertia) {
+        return true;
+    }
+
+    // Also check collision layer - layer 4 (CLUTTER) and layer 5 (PROPS) are moveable
+    uint32_t layer = hkBody->GetCollisionFilterInfo() & 0x7F;  // Lower 7 bits = layer
+    if (layer == 4 || layer == 5) {  // CLUTTER = 4, PROPS = 5
+        return true;
+    }
+
+    return false;
 }
 
 } // namespace Grab

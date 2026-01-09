@@ -8,6 +8,9 @@ namespace {
     bool g_initialized = false;
     std::unordered_map<RE::NiAVObject*, HighlightedObject> g_highlightedObjects;
 
+    // Secondary lookup by FormID - handles cases where NiAVObject* changes (physics objects, disable/enable)
+    std::unordered_map<RE::FormID, RE::NiAVObject*> g_formIdToNode;
+
     // Apply emissive highlight to a single geometry
     void ApplyHighlightToGeometry(RE::BSGeometry* geom, HighlightedObject& tracked,
                                    const HighlightConfig& config) {
@@ -92,6 +95,7 @@ void Initialize() {
     }
 
     g_highlightedObjects.clear();
+    g_formIdToNode.clear();
     g_initialized = true;
     spdlog::info("ObjectHighlighter initialized");
 }
@@ -104,16 +108,26 @@ void Shutdown() {
     spdlog::info("ObjectHighlighter shutdown");
 }
 
-bool Highlight(RE::NiAVObject* target, const HighlightConfig& config) {
+bool Highlight(RE::NiAVObject* target, const HighlightConfig& config, RE::FormID formId) {
     if (!target) {
         spdlog::warn("ObjectHighlighter: Cannot highlight null target");
         return false;
     }
 
-    // Check if already highlighted
+    // Check if already highlighted by node pointer
     if (g_highlightedObjects.contains(target)) {
         spdlog::trace("ObjectHighlighter: Target already highlighted");
         return true;
+    }
+
+    // Check if already highlighted by FormID (node pointer may have changed)
+    // If so, unhighlight the old one first
+    if (formId != 0 && g_formIdToNode.contains(formId)) {
+        RE::NiAVObject* oldNode = g_formIdToNode[formId];
+        if (oldNode != target) {
+            spdlog::trace("ObjectHighlighter: FormID {:08X} was highlighted with different node, updating", formId);
+            Unhighlight(oldNode);
+        }
     }
 
     // Create tracking entry
@@ -123,8 +137,11 @@ bool Highlight(RE::NiAVObject* target, const HighlightConfig& config) {
     // Apply highlight
     TraverseAndHighlight(target, tracked, config);
 
-    // Store in map
+    // Store in maps
     g_highlightedObjects[target] = std::move(tracked);
+    if (formId != 0) {
+        g_formIdToNode[formId] = target;
+    }
 
     return true;
 }
@@ -143,6 +160,38 @@ void Unhighlight(RE::NiAVObject* target) {
     }
 
     g_highlightedObjects.erase(it);
+
+    // Also clean up the FormID mapping if this node was tracked there
+    for (auto formIt = g_formIdToNode.begin(); formIt != g_formIdToNode.end(); ) {
+        if (formIt->second == target) {
+            formIt = g_formIdToNode.erase(formIt);
+        } else {
+            ++formIt;
+        }
+    }
+}
+
+void UnhighlightByFormId(RE::FormID formId) {
+    if (formId == 0) return;
+
+    auto it = g_formIdToNode.find(formId);
+    if (it == g_formIdToNode.end()) {
+        spdlog::trace("ObjectHighlighter: FormID {:08X} not found in highlight map", formId);
+        return;
+    }
+
+    RE::NiAVObject* target = it->second;
+    g_formIdToNode.erase(it);
+
+    // Now unhighlight using the stored node pointer
+    auto objIt = g_highlightedObjects.find(target);
+    if (objIt != g_highlightedObjects.end()) {
+        for (auto& state : objIt->second.originalStates) {
+            RestoreMaterial(state);
+        }
+        g_highlightedObjects.erase(objIt);
+        spdlog::trace("ObjectHighlighter: Unhighlighted FormID {:08X} via stored node pointer", formId);
+    }
 }
 
 void UnhighlightAll() {
@@ -152,11 +201,16 @@ void UnhighlightAll() {
         }
     }
     g_highlightedObjects.clear();
+    g_formIdToNode.clear();
     spdlog::trace("ObjectHighlighter: Unhighlighted all objects");
 }
 
 bool IsHighlighted(RE::NiAVObject* target) {
     return target && g_highlightedObjects.contains(target);
+}
+
+bool IsHighlightedByFormId(RE::FormID formId) {
+    return formId != 0 && g_formIdToNode.contains(formId);
 }
 
 } // namespace ObjectHighlighter

@@ -113,7 +113,7 @@ void HoverStateManager::ApplyHoverHighlight(RE::TESObjectREFR* ref)
         ObjectHighlighter::HighlightConfig config;
         config.color = kHoverColor;
         config.emissiveMult = 1.0f;  // Subtle hover (default is 2.0)
-        ObjectHighlighter::Highlight(node, config);
+        ObjectHighlighter::Highlight(node, config, ref->GetFormID());
     }
 }
 
@@ -128,9 +128,8 @@ void HoverStateManager::RemoveHoverHighlight(RE::TESObjectREFR* ref)
         return;
     }
 
-    if (auto* node = ref->Get3D()) {
-        ObjectHighlighter::Unhighlight(node);
-    }
+    // Use FormID-based unhighlight to handle physics objects whose node pointer may change
+    ObjectHighlighter::UnhighlightByFormId(ref->GetFormID());
 }
 
 } // namespace Selection

@@ -59,10 +59,8 @@ public:
             Util::ActionId actionId = Util::UUID::Generate();
             registry->RegisterDeletedIfNew(info.ref, del.baseFormId, del.transform, actionId);
 
-            // Unhighlight before deletion
-            if (auto* node = info.ref->Get3D()) {
-                ObjectHighlighter::Unhighlight(node);
-            }
+            // Unhighlight before deletion (use FormID for physics objects)
+            ObjectHighlighter::UnhighlightByFormId(info.formId);
 
             // Disable the object - hides it but keeps it in the game for undo
             info.ref->Disable();

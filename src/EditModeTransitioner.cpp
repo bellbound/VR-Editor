@@ -158,7 +158,8 @@ bool EditModeTransitioner::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
                 auto detection = Grab::GrabSurfaceDetector::DetectGrabbable(isLeft);
                 if (detection.canGrab && detection.hitRef) {
                     if (auto* node = detection.hitRef->Get3D()) {
-                        ObjectHighlighter::Highlight(node);
+                        ObjectHighlighter::Highlight(node, ObjectHighlighter::HighlightConfig{},
+                            detection.hitRef->GetFormID());
                         spdlog::info("EditModeTransitioner: Highlighted object {:08X}",
                             detection.hitRef->GetFormID());
                     }

@@ -109,7 +109,7 @@ void HandTransformController::StartGrab(RE::TESObjectREFR* ref, const RE::NiTran
 
     // Highlight the grabbed object
     if (auto* node = ref->Get3D()) {
-        ObjectHighlighter::Highlight(node);
+        ObjectHighlighter::Highlight(node, ObjectHighlighter::HighlightConfig{}, ref->GetFormID());
     }
 }
 
@@ -189,9 +189,11 @@ void HandTransformController::Release(bool isLeft)
     if (ref && ref->Get3D()) {
         // Keep scale from actual 3D node (smoother doesn't track scale changes)
         finalTransform.scale = ref->Get3D()->world.scale;
+    }
 
-        // Unhighlight the released object
-        ObjectHighlighter::Unhighlight(ref->Get3D());
+    // Unhighlight the released object (use FormID to handle physics objects)
+    if (ref) {
+        ObjectHighlighter::UnhighlightByFormId(ref->GetFormID());
     }
 
     // Restore collision (OMO-style)
@@ -240,9 +242,11 @@ void HandTransformController::ReleaseBothHands()
     if (ref && ref->Get3D()) {
         // Keep scale from actual 3D node (smoother doesn't track scale changes)
         finalTransform.scale = ref->Get3D()->world.scale;
+    }
 
-        // Unhighlight the released object
-        ObjectHighlighter::Unhighlight(ref->Get3D());
+    // Unhighlight the released object (use FormID to handle physics objects)
+    if (ref) {
+        ObjectHighlighter::UnhighlightByFormId(ref->GetFormID());
     }
 
     // Restore collision (only need to restore once since both hands grab same object)

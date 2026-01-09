@@ -85,12 +85,15 @@ void SelectionState::ApplyHighlight(RE::TESObjectREFR* ref)
     if (!ref) return;
 
     if (auto* node = ref->Get3D()) {
+        RE::FormID formId = ref->GetFormID();
+
         // Force clear any existing highlight (e.g., hover highlight) before applying selection highlight
-        ObjectHighlighter::Unhighlight(node);
+        // Use FormID-based unhighlight to handle cases where node pointer may have changed
+        ObjectHighlighter::UnhighlightByFormId(formId);
 
         ObjectHighlighter::HighlightConfig config;
         config.color = kSelectedColor;
-        ObjectHighlighter::Highlight(node, config);
+        ObjectHighlighter::Highlight(node, config, formId);
     }
 }
 
@@ -98,9 +101,9 @@ void SelectionState::RemoveHighlight(RE::TESObjectREFR* ref)
 {
     if (!ref) return;
 
-    if (auto* node = ref->Get3D()) {
-        ObjectHighlighter::Unhighlight(node);
-    }
+    // Use FormID-based unhighlight - this handles cases where the NiAVObject* pointer
+    // has changed since the highlight was applied (common with physics objects)
+    ObjectHighlighter::UnhighlightByFormId(ref->GetFormID());
 }
 
 void SelectionState::SetSingleSelection(RE::TESObjectREFR* ref)
