@@ -79,4 +79,5 @@ private:
 	static uint64_t s_lastButtonState[2];     // Left=0, Right=1
 	static uint64_t s_blockedHeldButtons[2];  // Buttons currently blocked while held
 	static uint32_t s_blockedAxes[2];         // Bitmask of blocked axes (bit 0 = axis 0, etc.)
+	static uint64_t s_p3duiSkippedButtons[2]; // Buttons skipped due to 3DUI hover (skip release too)
 };

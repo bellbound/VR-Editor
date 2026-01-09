@@ -418,14 +418,12 @@ struct Interface001 {
     virtual void HideTooltip(bool isLeftHand, const char* id) {}
 
     // === Input State Query ===
-    // Returns true if 3DUI is currently handling interaction (hover or grab) for the specified hand.
+    // Returns true if a hand is currently hovering over any 3DUI element.
     // Use this from other mods to suppress your own input handling when 3DUI has focus.
-    // Checks ALL visible roots - returns true if ANY root is interacting with that hand.
-    virtual bool IsInteracting(bool isLeftHand) { return false; }
-
-    // Returns true if ANY hand is currently interacting with any 3DUI element.
-    // Convenience method equivalent to: IsInteracting(true) || IsInteracting(false)
-    virtual bool IsAnyHandInteracting() { return false; }
+    // Checks ALL visible roots.
+    // leftHand: check left hand hover state
+    // anyHand: if true, checks both hands (returns true if either is hovering)
+    virtual bool IsHovering(bool leftHand, bool anyHand) { return false; }
 
     // === Reserved for future expansion ===
     virtual void _interface_reserved1() {}

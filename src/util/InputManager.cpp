@@ -1,11 +1,13 @@
 #include "InputManager.h"
 #include "../log.h"
+#include "../interfaces/ThreeDUIInterface001.h"
 #include <algorithm>
 #include <cmath>
 
 uint64_t InputManager::s_lastButtonState[2] = {0, 0};
 uint64_t InputManager::s_blockedHeldButtons[2] = {0, 0};
 uint32_t InputManager::s_blockedAxes[2] = {0, 0};
+uint64_t InputManager::s_p3duiSkippedButtons[2] = {0, 0};  // Buttons skipped due to 3DUI hover
 
 InputManager* InputManager::GetSingleton()
 {
@@ -228,16 +230,49 @@ bool InputManager::OnControllerStateChanged(
 	// Detect newly released buttons (bits that were 1 but are now 0)
 	uint64_t newlyReleased = lastButtons & ~currentButtons;
 
-	if (newlyPressed) {
-		spdlog::info("[{}] Button PRESSED: {} (mask: 0x{:X})", isLeft ? "Left" : "Right", GetButtonName(newlyPressed), newlyPressed);
-		uint64_t blocked = instance->InvokeButtonCallbacks(isLeft, false, newlyPressed);
+	// Check if 3DUI is handling this hand - skip trigger/grip so they don't interfere with menu interaction
+	const uint64_t kP3duiBlockedButtons =
+		vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger) |
+		vr::ButtonMaskFromId(vr::k_EButton_Grip);
+
+	bool p3duiHovering = false;
+	if (auto* p3dui = P3DUI::GetInterface001()) {
+		p3duiHovering = p3dui->IsHovering(isLeft, true);
+	}
+
+	// Filter out trigger/grip from processing if 3DUI is being hovered
+	// Also track skipped presses so we skip their releases even if no longer hovering
+	uint64_t pressedToProcess = newlyPressed;
+	uint64_t releasedToProcess = newlyReleased;
+
+	// Skip trigger/grip presses when hovering 3DUI
+	if (p3duiHovering) {
+		uint64_t skippedPressed = newlyPressed & kP3duiBlockedButtons;
+		if (skippedPressed) {
+			spdlog::info("[{}] Button PRESSED SKIPPED (3DUI hover): {} (mask: 0x{:X})", isLeft ? "Left" : "Right", GetButtonName(skippedPressed), skippedPressed);
+			s_p3duiSkippedButtons[handIndex] |= skippedPressed;  // Remember for release
+			pressedToProcess &= ~skippedPressed;
+		}
+	}
+
+	// Always skip releases for buttons that were skipped on press
+	uint64_t skippedReleased = newlyReleased & s_p3duiSkippedButtons[handIndex];
+	if (skippedReleased) {
+		spdlog::info("[{}] Button RELEASED SKIPPED (3DUI): {} (mask: 0x{:X})", isLeft ? "Left" : "Right", GetButtonName(skippedReleased), skippedReleased);
+		s_p3duiSkippedButtons[handIndex] &= ~skippedReleased;  // Clear tracked buttons
+		releasedToProcess &= ~skippedReleased;
+	}
+
+	if (pressedToProcess) {
+		spdlog::info("[{}] Button PRESSED: {} (mask: 0x{:X})", isLeft ? "Left" : "Right", GetButtonName(pressedToProcess), pressedToProcess);
+		uint64_t blocked = instance->InvokeButtonCallbacks(isLeft, false, pressedToProcess);
 		s_blockedHeldButtons[handIndex] |= blocked;  // Remember blocked buttons while held
 	}
 
-	if (newlyReleased) {
-		spdlog::info("[{}] Button RELEASED: {} (mask: 0x{:X})", isLeft ? "Left" : "Right", GetButtonName(newlyReleased), newlyReleased);
-		instance->InvokeButtonCallbacks(isLeft, true, newlyReleased);
-		s_blockedHeldButtons[handIndex] &= ~newlyReleased;  // Stop blocking on release
+	if (releasedToProcess) {
+		spdlog::info("[{}] Button RELEASED: {} (mask: 0x{:X})", isLeft ? "Left" : "Right", GetButtonName(releasedToProcess), releasedToProcess);
+		instance->InvokeButtonCallbacks(isLeft, true, releasedToProcess);
+		s_blockedHeldButtons[handIndex] &= ~releasedToProcess;  // Stop blocking on release
 	}
 
 	// Invoke axis callbacks and track which axes to block

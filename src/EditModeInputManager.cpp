@@ -92,6 +92,8 @@ bool EditModeInputManager::OnButtonEvent(bool isLeft, bool isReleased, vr::EVRBu
         return false;
     }
 
+    // Note: 3DUI hover check is handled at InputManager level - trigger/grip are filtered there
+
     uint64_t buttonMask = 1ULL << buttonId;
     bool consumed = false;
 
