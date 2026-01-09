@@ -75,10 +75,39 @@ BOSTransformEntry BaseObjectSwapperExporter::TransformToBOSEntry(
 {
     BOSTransformEntry entry;
     entry.formKeyString = formKey;
-    entry.position = transform.translate;
-    entry.rotation = MatrixToEulerDegrees(transform.rotate);
-    entry.scale = transform.scale;
     entry.isDeleted = isDeleted;
+
+    // Try to get position/rotation from game data (ref->data) instead of NiTransform.
+    // BOS writes to ref->data.location and ref->data.angle, so we must read from
+    // the same source to avoid coordinate mismatches between scene graph and game data.
+    RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
+    auto* form = runtimeFormId != 0 ? RE::TESForm::LookupByID(runtimeFormId) : nullptr;
+    auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
+
+    if (ref) {
+        // Use game data (matches what BOS will write to)
+        entry.position = ref->GetPosition();
+
+        // Convert game data angles (radians) to degrees for INI
+        constexpr float RAD_TO_DEG = 180.0f / 3.14159265358979323846f;
+        RE::NiPoint3 angleRad = ref->GetAngle();
+        entry.rotation = RE::NiPoint3(
+            angleRad.x * RAD_TO_DEG,
+            angleRad.y * RAD_TO_DEG,
+            angleRad.z * RAD_TO_DEG
+        );
+
+        // Use scale from game data
+        entry.scale = ref->GetScale();
+    } else {
+        // Fallback to NiTransform if reference not available (shouldn't normally happen)
+        entry.position = transform.translate;
+        entry.rotation = MatrixToEulerDegrees(transform.rotate);
+        entry.scale = transform.scale;
+
+        spdlog::warn("BaseObjectSwapperExporter: Could not resolve {} to reference, using NiTransform fallback",
+            formKey);
+    }
 
     // Populate metadata from game data
     PopulateEntryMetadata(entry);
