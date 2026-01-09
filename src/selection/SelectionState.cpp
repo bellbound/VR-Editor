@@ -101,9 +101,20 @@ void SelectionState::RemoveHighlight(RE::TESObjectREFR* ref)
 {
     if (!ref) return;
 
+    RE::FormID formId = ref->GetFormID();
+
     // Use FormID-based unhighlight - this handles cases where the NiAVObject* pointer
     // has changed since the highlight was applied (common with physics objects)
-    ObjectHighlighter::UnhighlightByFormId(ref->GetFormID());
+    ObjectHighlighter::UnhighlightByFormId(formId);
+
+    // Also unhighlight the current node directly - this handles cases where:
+    // 1. The 3D was recreated (Disable/Enable cycle) and shaders were reused
+    // 2. The highlight is on the current node but wasn't tracked by FormID
+    // This ensures props and physics objects are properly unhighlighted even when
+    // their 3D node changed since the highlight was applied.
+    if (auto* node = ref->Get3D()) {
+        ObjectHighlighter::Unhighlight(node);
+    }
 }
 
 void SelectionState::SetSingleSelection(RE::TESObjectREFR* ref)

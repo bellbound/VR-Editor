@@ -11,6 +11,7 @@ set(sources ${sources}
     src/util/PositioningUtil.cpp
     src/util/Raycast.cpp
     src/util/TouchingObjectsFinder.cpp
+    src/util/RotationMath.cpp
     src/visuals/RaycastRenderer.cpp
     src/visuals/ObjectHighlighter.cpp
     src/actions/ActionHistoryRepository.cpp
@@ -25,6 +26,9 @@ set(sources ${sources}
     src/grab/RemoteSelectionController.cpp
     src/grab/RemoteNPCPlacementManager.cpp
     src/grab/DeferredCollisionUpdateManager.cpp
+    src/grab/GroupMoveResolver.cpp
+    src/grab/ThumbstickAccelerationHelper.cpp
+    src/grab/RemoteGrabTransformCalculator.cpp
     src/interfaces/higgsinterface001.cpp
     src/interfaces/ThreeDUIInterface001.cpp
     src/persistence/FormKeyUtil.cpp
@@ -32,6 +36,9 @@ set(sources ${sources}
     src/persistence/SaveGameDataManager.cpp
     src/persistence/BaseObjectSwapperParser.cpp
     src/persistence/BaseObjectSwapperExporter.cpp
+    src/persistence/AddedObjectsParser.cpp
+    src/persistence/AddedObjectsSpawner.cpp
+    src/persistence/AddedObjectsExporter.cpp
     src/gallery/GalleryManager.cpp
     external/PapyrusVRTypes.cpp
 )

@@ -251,6 +251,7 @@ bool InputManager::OnControllerStateChanged(
 		if (skippedPressed) {
 			spdlog::info("[{}] Button PRESSED SKIPPED (3DUI hover): {} (mask: 0x{:X})", isLeft ? "Left" : "Right", GetButtonName(skippedPressed), skippedPressed);
 			s_p3duiSkippedButtons[handIndex] |= skippedPressed;  // Remember for release
+			s_blockedHeldButtons[handIndex] |= skippedPressed;  // Block from game output
 			pressedToProcess &= ~skippedPressed;
 		}
 	}

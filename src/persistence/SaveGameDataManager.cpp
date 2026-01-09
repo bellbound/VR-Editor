@@ -1,6 +1,7 @@
 #include "SaveGameDataManager.h"
 #include "ChangedObjectRegistry.h"
 #include "BaseObjectSwapperExporter.h"
+#include "AddedObjectsExporter.h"
 #include "../gallery/GalleryManager.h"
 #include "../log.h"
 #include <algorithm>
@@ -44,11 +45,18 @@ void SaveGameDataManager::OnSave(SKSE::SerializationInterface* intfc)
 {
     spdlog::info("SaveGameDataManager: Saving changed objects...");
 
-    // Export pending changes to Base Object Swapper INI files
-    auto* exporter = BaseObjectSwapperExporter::GetSingleton();
-    size_t exportedCount = exporter->ExportPendingChanges();
-    if (exportedCount > 0) {
-        spdlog::info("SaveGameDataManager: Exported {} entries to BOS INI files", exportedCount);
+    // Export pending changes to Base Object Swapper INI files (repositioned existing refs)
+    auto* bosExporter = BaseObjectSwapperExporter::GetSingleton();
+    size_t bosExportedCount = bosExporter->ExportPendingChanges();
+    if (bosExportedCount > 0) {
+        spdlog::info("SaveGameDataManager: Exported {} entries to BOS INI files", bosExportedCount);
+    }
+
+    // Export created objects to AddedObjects INI files (dynamically spawned refs)
+    auto* addedExporter = AddedObjectsExporter::GetSingleton();
+    size_t addedExportedCount = addedExporter->ExportPendingCreatedObjects();
+    if (addedExportedCount > 0) {
+        spdlog::info("SaveGameDataManager: Exported {} entries to AddedObjects INI files", addedExportedCount);
     }
 
     auto* registry = ChangedObjectRegistry::GetSingleton();

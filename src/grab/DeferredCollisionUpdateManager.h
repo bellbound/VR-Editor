@@ -54,6 +54,17 @@ public:
     // Uses bhkCharacterController::supportBody to compare against the object's rigid body
     bool IsPlayerStandingOn(RE::TESObjectREFR* ref) const;
 
+    // Check if any NPC is currently standing on the given object
+    // Iterates through nearby actors and checks their character controllers
+    bool IsNPCStandingOn(RE::TESObjectREFR* ref) const;
+
+    // Check if any actor (player or NPC) is standing on the given object
+    // Returns true if either player or any NPC is standing on it
+    bool IsAnyActorStandingOn(RE::TESObjectREFR* ref) const;
+
+    // Check if a specific actor is standing on the given rigid body
+    bool IsActorStandingOn(RE::Actor* actor, RE::hkpRigidBody* objectRigidBody) const;
+
 private:
     DeferredCollisionUpdateManager() = default;
     ~DeferredCollisionUpdateManager() = default;

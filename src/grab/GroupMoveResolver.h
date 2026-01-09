@@ -38,14 +38,14 @@ public:
     //
     // Side effect: Adds objects to SelectionState if any are found
     static size_t AutoIncludeTouchingObjects(
-        const std::vector<Selection::SelectionEntry>& selections,
+        const std::vector<Selection::SelectionInfo>& selections,
         bool groupMoveEnabled,
         const Config& config = Config{});
 
     // Check if group move should be skipped for this selection
     // Returns: true if group move should be skipped, false if it should proceed
     static bool ShouldSkipGroupMove(
-        const std::vector<Selection::SelectionEntry>& selections,
+        const std::vector<Selection::SelectionInfo>& selections,
         bool groupMoveEnabled);
 
     // Reason why group move was skipped (for logging)
@@ -58,7 +58,7 @@ public:
 
     // Get the reason why group move would be skipped
     static SkipReason GetSkipReason(
-        const std::vector<Selection::SelectionEntry>& selections,
+        const std::vector<Selection::SelectionInfo>& selections,
         bool groupMoveEnabled);
 
 private:

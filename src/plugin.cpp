@@ -18,13 +18,15 @@
 #include "actions/UndoRedoController.h"
 #include "ui/SelectionMenu.h"
 #include "persistence/SaveGameDataManager.h"
+#include "persistence/AddedObjectsSpawner.h"
+#include "persistence/FormKeyUtil.h"
 
 // =============================================================================
-// Cell Event Sink - exits edit mode when player changes cells to prevent crashes
+// Cell Event Sink - handles cell attach/detach events
 // =============================================================================
-// When the player moves to a new cell, references from the old cell become invalid.
-// If we're in edit mode with hover/selection on those references, we'd crash.
-// This sink detects cell changes and safely exits edit mode first.
+// This sink handles two responsibilities:
+// 1. On detach: Exit edit mode when player leaves a cell (prevents crashes from invalid refs)
+// 2. On attach: Spawn added objects when player enters a cell
 class CellEventSink : public RE::BSTEventSink<RE::TESCellAttachDetachEvent>
 {
 public:
@@ -38,13 +40,33 @@ public:
 		const RE::TESCellAttachDetachEvent* a_event,
 		RE::BSTEventSource<RE::TESCellAttachDetachEvent>*) override
 	{
-		if (!a_event || a_event->attached) {
+		if (!a_event) {
 			return RE::BSEventNotifyControl::kContinue;
 		}
 
-		// Only exit edit mode if the player is being detached from a cell
 		auto* player = RE::PlayerCharacter::GetSingleton();
-		if (player && a_event->reference.get() == player) {
+		if (!player) {
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+		// Check if this event is for the player
+		if (a_event->reference.get() != player) {
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+		if (a_event->attached) {
+			// Player attached to a cell - spawn added objects
+			auto* cell = player->GetParentCell();
+			if (cell) {
+				spdlog::info("CellEventSink: Player entered cell {} ({:08X})",
+					cell->GetFormEditorID() ? cell->GetFormEditorID() : "unnamed",
+					cell->GetFormID());
+
+				// Spawn added objects for this cell
+				Persistence::AddedObjectsSpawner::GetSingleton()->OnCellEnter(cell);
+			}
+		} else {
+			// Player detached from a cell - exit edit mode to prevent crashes
 			if (EditModeManager::GetSingleton()->IsInEditMode()) {
 				spdlog::info("CellEventSink: Player detached from cell, exiting edit mode to prevent crash");
 				EditModeManager::GetSingleton()->Exit();
@@ -166,16 +188,26 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 		// Initialize SelectionMenu (needs 3DUI interface)
 		SelectionMenu::GetSingleton()->Initialize();
 
-		// Register cell event sink - exits edit mode when player changes cells
+		// Register cell event sink - handles cell attach/detach events
+		// - On detach: exits edit mode when player changes cells
+		// - On attach: spawns added objects for the new cell
 		if (auto* sourceHolder = RE::ScriptEventSourceHolder::GetSingleton()) {
 			sourceHolder->AddEventSink<RE::TESCellAttachDetachEvent>(CellEventSink::GetSingleton());
 			spdlog::info("Registered cell attach/detach event sink");
 		}
 
+		// Initialize AddedObjectsSpawner - loads and caches all _AddedObjects.ini files
+		Persistence::AddedObjectsSpawner::GetSingleton()->Initialize();
+
 		break;
 
 	case SKSE::MessagingInterface::kPreLoadGame:
 		spdlog::info("PreLoadGame");
+		// Exit edit mode before loading a game to prevent crashes from invalid references
+		if (EditModeManager::GetSingleton()->IsInEditMode()) {
+			spdlog::info("PreLoadGame: Exiting edit mode before game load");
+			EditModeManager::GetSingleton()->Exit();
+		}
 		break;
 
 	case SKSE::MessagingInterface::kPostLoadGame:

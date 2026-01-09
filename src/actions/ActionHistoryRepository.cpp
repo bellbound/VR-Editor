@@ -6,24 +6,62 @@
 namespace Actions {
 
 namespace {
+    // Helper to format form ID as hex string
+    std::string FormatFormID(RE::FormID formId) {
+        char buffer[16];
+        snprintf(buffer, sizeof(buffer), "%08X", formId);
+        return buffer;
+    }
+
+    // Helper to get a usable identifier for a form (editor ID preferred, else form ID)
+    std::string GetFormIdentifier(RE::TESForm* form) {
+        if (!form) return "";
+
+        // Prefer editor ID
+        const char* editorId = form->GetFormEditorID();
+        if (editorId && editorId[0] != '\0') {
+            return editorId;
+        }
+
+        // Fall back to form ID
+        return FormatFormID(form->GetFormID());
+    }
+
     // Get location name for a reference (for BOS INI file grouping)
     std::string GetLocationName(RE::TESObjectREFR* ref) {
         if (!ref) return "Unknown";
 
+        // Try current location first
         auto* location = ref->GetCurrentLocation();
         if (location) {
             const char* name = location->GetFullName();
             if (name && name[0] != '\0') {
                 return name;
             }
+
+            // Location exists but no display name - use editor ID or form ID
+            std::string identifier = GetFormIdentifier(location);
+            if (!identifier.empty()) {
+                return identifier;
+            }
         }
 
-        // Fallback to parent cell name
+        // Try parent cell
         auto* cell = ref->GetParentCell();
         if (cell) {
-            const char* name = cell->GetFullName();
-            if (name && name[0] != '\0') {
-                return name;
+            // Try cell's parent location display name + cell form ID
+            auto* cellLocation = cell->GetLocation();
+            if (cellLocation) {
+                const char* cellLocName = cellLocation->GetFullName();
+                if (cellLocName && cellLocName[0] != '\0') {
+                    return std::string(cellLocName) + "_" + FormatFormID(cell->GetFormID());
+                }
+            }
+
+            // Use cell's identifier (editor ID or form ID)
+            std::string cellIdentifier = GetFormIdentifier(cell);
+            if (!cellIdentifier.empty()) {
+                return cellIdentifier;
             }
         }
 

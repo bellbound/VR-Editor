@@ -28,6 +28,7 @@ set(headers ${headers}
     src/selection/DelayedHighlightRefreshManager.h
     src/ui/SelectionMenu.h
     src/ui/SelectionMenuHelpers.h
+    src/ui/MenuViewportManager.h
     src/grab/GrabSurfaceDetector.h
     src/grab/TransformSmoother.h
     src/grab/HandTransformController.h
@@ -42,6 +43,9 @@ set(headers ${headers}
     src/persistence/SaveGameDataManager.h
     src/persistence/BaseObjectSwapperParser.h
     src/persistence/BaseObjectSwapperExporter.h
+    src/persistence/AddedObjectsParser.h
+    src/persistence/AddedObjectsSpawner.h
+    src/persistence/AddedObjectsExporter.h
     src/gallery/GalleryItem.h
     src/gallery/GalleryManager.h
     external/VRManagerAPI.h

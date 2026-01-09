@@ -54,6 +54,14 @@ void RemoteGrabController::Initialize()
         }
     );
 
+    // Register left trigger axis callback for hand rotation mode
+    // Axis 1 is the trigger on most VR controllers
+    m_leftTriggerCallbackId = InputManager::GetSingleton()->AddVrAxisCallback(1,
+        [this](bool isLeft, uint32_t axisIndex, float x, float y) {
+            return this->OnLeftTrigger(isLeft, axisIndex, x, y);
+        }
+    );
+
     m_initialized = true;
     spdlog::info("RemoteGrabController initialized");
 }
@@ -82,6 +90,12 @@ void RemoteGrabController::Shutdown()
     if (m_bButtonCallbackId != InputManager::InvalidCallbackId) {
         InputManager::GetSingleton()->RemoveVrButtonCallback(m_bButtonCallbackId);
         m_bButtonCallbackId = InputManager::InvalidCallbackId;
+    }
+
+    // Unregister left trigger callback
+    if (m_leftTriggerCallbackId != InputManager::InvalidCallbackId) {
+        InputManager::GetSingleton()->RemoveVrAxisCallback(m_leftTriggerCallbackId);
+        m_leftTriggerCallbackId = InputManager::InvalidCallbackId;
     }
 
     m_initialized = false;
@@ -132,6 +146,41 @@ bool RemoteGrabController::OnBButtonPressed(bool isLeft, bool isReleased, vr::EV
 
     // Consume input when remote mode is active
     return true;
+}
+
+bool RemoteGrabController::OnLeftTrigger(bool isLeft, uint32_t axisIndex, float x, float y)
+{
+    // Only care about left controller trigger
+    if (!isLeft) {
+        return false;
+    }
+
+    // Only active when remote mode is active and not in NPC mode
+    if (!m_isActive || m_isNPCMode) {
+        return false;
+    }
+
+    // Trigger axis value is in x (0.0 to 1.0)
+    m_leftTriggerValue = x;
+
+    // Threshold for trigger activation (slight press = rotation mode)
+    constexpr float kTriggerPressThreshold = 0.5f;
+    constexpr float kTriggerReleaseThreshold = 0.3f;  // Hysteresis to avoid flickering
+
+    bool wasTriggerHeld = m_leftTriggerHeld;
+
+    if (!m_leftTriggerHeld && x >= kTriggerPressThreshold) {
+        // Trigger pressed - start rotation mode
+        m_leftTriggerHeld = true;
+        StartLeftHandRotation();
+    } else if (m_leftTriggerHeld && x < kTriggerReleaseThreshold) {
+        // Trigger released - finish rotation mode
+        m_leftTriggerHeld = false;
+        FinishLeftHandRotation();
+    }
+
+    // Consume input when rotation mode is active
+    return m_leftTriggerHeld || wasTriggerHeld;
 }
 
 void RemoteGrabController::OnEnter()
@@ -305,6 +354,14 @@ void RemoteGrabController::OnEnter()
     // User must press B to enable ground snapping; it doesn't persist between grabs
     m_groundSnapEnabled = false;
 
+    // Reset left-hand rotation state
+    m_leftTriggerHeld = false;
+    m_leftTriggerValue = 0.0f;
+    m_leftHandStartRotation = RE::NiMatrix3();
+    m_leftHandAccumulatedRotation = RE::NiMatrix3();
+    m_rotationStartStates.clear();
+    m_rotationUndoEntries.clear();
+
     m_isActive = true;
 
     // Show the ray
@@ -331,6 +388,18 @@ void RemoteGrabController::OnExit()
         RemoteNPCPlacementManager::GetSingleton()->OnExit();
     } else {
         // Standard object mode
+
+        // If left-hand rotation is still in progress, finalize it first
+        // (this handles the case where user releases right trigger while still holding left trigger)
+        if (m_leftTriggerHeld) {
+            FinishLeftHandRotation();
+            m_leftTriggerHeld = false;
+        }
+
+        // Remove any rotation undo entries before recording the final placement action
+        // The rotation is now included in the final placement, so we don't want duplicate undo entries
+        RemoveRotationUndoEntries();
+
         // Restore collisions that were disabled during the grab
         RestoreCollisionsOnExit();
 
@@ -353,6 +422,13 @@ void RemoteGrabController::OnExit()
 
     // Reset ground snap toggle
     m_groundSnapEnabled = false;
+
+    // Reset left-hand rotation state
+    m_leftTriggerHeld = false;
+    m_leftTriggerValue = 0.0f;
+    m_leftHandAccumulatedRotation = RE::NiMatrix3();
+    m_rotationStartStates.clear();
+    m_rotationUndoEntries.clear();
 }
 
 void RemoteGrabController::OnFrameUpdate(float deltaTime)
@@ -456,6 +532,11 @@ void RemoteGrabController::UpdateStandardMode(float deltaTime)
         return;
     }
 
+    // Update left-hand rotation if trigger is held
+    if (m_leftTriggerHeld) {
+        UpdateLeftHandRotation();
+    }
+
     // Process thumbstick input with deadzone and axis isolation
     float stickX, stickY;
     ProcessThumbstickInput(stickX, stickY);
@@ -522,6 +603,24 @@ RE::NiPoint3 RemoteGrabController::GetHandForward() const
     return RE::NiPoint3{0, 1, 0};
 }
 
+RE::NiPoint3 RemoteGrabController::GetLeftHandPosition() const
+{
+    RE::NiAVObject* hand = VRNodes::GetLeftHand();
+    if (hand) {
+        return hand->world.translate;
+    }
+    return RE::NiPoint3{0, 0, 0};
+}
+
+RE::NiMatrix3 RemoteGrabController::GetLeftHandRotation() const
+{
+    RE::NiAVObject* hand = VRNodes::GetLeftHand();
+    if (hand) {
+        return hand->world.rotate;
+    }
+    return RE::NiMatrix3();  // Identity
+}
+
 RE::NiPoint3 RemoteGrabController::CalculateSelectionCenter(const std::vector<RemoteGrabObject>& objects) const
 {
     if (objects.empty()) {
@@ -585,14 +684,39 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
     // Extract the smoothed Z angle from the rotation matrix
     float smoothedAngle = ExtractZRotation(rotation);
 
+    // Extract left-hand rotation delta as euler angles (if active)
+    RE::NiPoint3 leftHandRotationDelta{0, 0, 0};
+    if (m_leftTriggerHeld) {
+        leftHandRotationDelta = PositioningUtil::MatrixToEulerAngles(m_leftHandAccumulatedRotation);
+    }
+
     for (auto& obj : m_objects) {
         if (!obj.ref || !obj.ref->Get3D()) {
             continue;
         }
 
+        // Physics items should never snap to ground - they need to stay floating
+        // so they don't clip through surfaces or behave unexpectedly
+        bool shouldSnapToGround = m_groundSnapEnabled && !IsClutterOrPhysicsObject(obj.ref);
+
         // Use centralized transform calculator
         ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
-            obj, centerPos, smoothedAngle, m_groundSnapEnabled);
+            obj, centerPos, smoothedAngle, shouldSnapToGround);
+
+        // Store whether this object was ground-snapped for use in finalization
+        obj.wasGroundSnapped = computed.groundSnapped;
+
+        // Apply left-hand rotation delta if active
+        if (m_leftTriggerHeld) {
+            // Combine rotation matrices: leftHandDelta * computed.rotate
+            computed.transform.rotate = PositioningUtil::MultiplyMatrices(
+                m_leftHandAccumulatedRotation, computed.transform.rotate);
+
+            // Add euler angle deltas
+            computed.eulerAngles.x += leftHandRotationDelta.x;
+            computed.eulerAngles.y += leftHandRotationDelta.y;
+            computed.eulerAngles.z += leftHandRotationDelta.z;
+        }
 
         ApplyTransformToObject(obj.ref, computed.transform);
 
@@ -634,9 +758,10 @@ void RemoteGrabController::RecordActions()
             continue;
         }
 
-        // Use centralized transform calculator (always use floating, not ground-snapped for records)
+        // Use centralized transform calculator with per-object ground snap state
+        // This preserves the snapped position/rotation that was shown during movement
         ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
-            obj, smoothed.translate, smoothedAngle, false);
+            obj, smoothed.translate, smoothedAngle, obj.wasGroundSnapped);
 
         // Check if there was meaningful movement
         float distSq = Util::RotationMath::DistanceSquared(
@@ -685,17 +810,18 @@ void RemoteGrabController::FinalizePositions()
             continue;
         }
 
-        // Use centralized transform calculator (always floating, not ground-snapped for finalization)
+        // Use centralized transform calculator with per-object ground snap state
+        // This preserves the snapped position/rotation that was shown during movement
         ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
-            obj, smoothed.translate, smoothedAngle, false);
+            obj, smoothed.translate, smoothedAngle, obj.wasGroundSnapped);
 
         // Sync game data with final position and angles
         obj.ref->SetPosition(computed.transform.translate);
         obj.ref->SetAngle(computed.eulerAngles);
         obj.ref->Update3DPosition(true);
 
-        spdlog::info("RemoteGrabController: Finalized {:08X} with lossless Euler (deltaZ={:.3f})",
-            obj.formId, smoothedAngle);
+        spdlog::info("RemoteGrabController: Finalized {:08X} with lossless Euler (deltaZ={:.3f}, groundSnapped={})",
+            obj.formId, smoothedAngle, obj.wasGroundSnapped);
 
         // Check if player is standing on this object - if so, defer the collision update
         if (deferredManager->RegisterForDeferredUpdate(obj.ref, computed.transform)) {
@@ -721,16 +847,16 @@ void RemoteGrabController::DisableCollisionsOnEnter()
             continue;
         }
 
-        // Check if player is standing on this object - if so, keep collision enabled
-        // This prevents the player from falling through objects they're standing on
-        if (deferredManager->IsPlayerStandingOn(obj.ref)) {
-            spdlog::info("RemoteGrabController: Keeping collision enabled for {:08X} (player is standing on it)",
+        // Check if any actor (player or NPC) is standing on this object - if so, keep collision enabled
+        // This prevents actors from falling through objects they're standing on
+        if (deferredManager->IsAnyActorStandingOn(obj.ref)) {
+            spdlog::info("RemoteGrabController: Keeping collision enabled for {:08X} (actor is standing on it)",
                 obj.formId);
             obj.collisionDisabled = false;
             continue;
         }
 
-        // Player is not on this object - safe to disable collision during the grab
+        // No actor is on this object - safe to disable collision during the grab
         if (PositioningUtil::DisableCollision(obj.ref, obj.collisionState)) {
             obj.collisionDisabled = true;
             spdlog::info("RemoteGrabController: Disabled collision for {:08X} on grab enter",
@@ -776,12 +902,12 @@ bool RemoteGrabController::IsClutterOrPhysicsObject(RE::TESObjectREFR* ref)
     }
 
     // Try to get the rigid body to check motion type
-    auto* bhkCollision = skyrim_cast<RE::bhkNiCollisionObject*>(collision);
-    if (!bhkCollision || !bhkCollision->body) {
+    auto* bhkCollision = skyrim_cast<RE::bhkCollisionObject*>(collision);
+    if (!bhkCollision) {
         return false;
     }
 
-    auto* rigidBody = bhkCollision->body.get();
+    auto* rigidBody = bhkCollision->GetRigidBody();
     if (!rigidBody) {
         return false;
     }
@@ -793,7 +919,7 @@ bool RemoteGrabController::IsClutterOrPhysicsObject(RE::TESObjectREFR* ref)
     }
 
     // Check motion type - clutter objects are typically DYNAMIC or SPHERE_INERTIA
-    auto motionType = hkBody->GetMotionType();
+    auto motionType = hkBody->motion.type.get();
 
     // Motion types that indicate physics-enabled moveable objects:
     // - DYNAMIC: Fully simulated physics
@@ -807,12 +933,167 @@ bool RemoteGrabController::IsClutterOrPhysicsObject(RE::TESObjectREFR* ref)
     }
 
     // Also check collision layer - layer 4 (CLUTTER) and layer 5 (PROPS) are moveable
-    uint32_t layer = hkBody->GetCollisionFilterInfo() & 0x7F;  // Lower 7 bits = layer
-    if (layer == 4 || layer == 5) {  // CLUTTER = 4, PROPS = 5
+    auto layer = hkBody->collidable.GetCollisionLayer();
+    if (layer == RE::COL_LAYER::kClutter || layer == RE::COL_LAYER::kProps) {
         return true;
     }
 
     return false;
+}
+
+void RemoteGrabController::StartLeftHandRotation()
+{
+    if (m_objects.empty()) {
+        spdlog::warn("RemoteGrabController: StartLeftHandRotation called with no objects");
+        return;
+    }
+
+    // Store the left hand's starting rotation
+    m_leftHandStartRotation = GetLeftHandRotation();
+
+    // Initialize accumulated rotation to identity
+    m_leftHandAccumulatedRotation = RE::NiMatrix3();
+
+    // Capture per-object state at the start of this rotation gesture
+    // This is used for the rotation undo entry's "initial" state
+    m_rotationStartStates.clear();
+    m_rotationStartStates.reserve(m_objects.size());
+
+    for (const auto& obj : m_objects) {
+        RotationStartState state;
+        if (obj.ref && obj.ref->Get3D()) {
+            state.transform = obj.ref->Get3D()->world;
+            state.eulerAngles = obj.ref->GetAngle();
+        }
+        m_rotationStartStates.push_back(state);
+    }
+
+    spdlog::info("RemoteGrabController: Started left-hand rotation mode with {} objects", m_objects.size());
+}
+
+void RemoteGrabController::UpdateLeftHandRotation()
+{
+    if (!m_leftTriggerHeld || m_objects.empty()) {
+        return;
+    }
+
+    // Get current left hand rotation
+    RE::NiMatrix3 currentRotation = GetLeftHandRotation();
+
+    // Calculate the transpose (inverse for rotation matrices) of the start rotation
+    RE::NiMatrix3 startInverse;
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+            startInverse.entry[i][j] = m_leftHandStartRotation.entry[j][i];
+        }
+    }
+
+    // Delta rotation = current * inverse(start)
+    // This gives us the rotation change from when we started
+    m_leftHandAccumulatedRotation = PositioningUtil::MultiplyMatrices(currentRotation, startInverse);
+}
+
+void RemoteGrabController::FinishLeftHandRotation()
+{
+    if (m_objects.empty() || m_rotationStartStates.size() != m_objects.size()) {
+        spdlog::warn("RemoteGrabController: FinishLeftHandRotation - object count mismatch or empty");
+        m_rotationStartStates.clear();
+        return;
+    }
+
+    // Check if any meaningful rotation occurred
+    // Extract euler angles from the accumulated rotation to check
+    RE::NiPoint3 rotationDelta = PositioningUtil::MatrixToEulerAngles(m_leftHandAccumulatedRotation);
+    float totalRotation = std::abs(rotationDelta.x) + std::abs(rotationDelta.y) + std::abs(rotationDelta.z);
+
+    // Skip if rotation was negligible (less than ~1 degree total)
+    if (totalRotation < 0.02f) {
+        spdlog::trace("RemoteGrabController: FinishLeftHandRotation - negligible rotation, skipping undo entry");
+        m_rotationStartStates.clear();
+        m_leftHandAccumulatedRotation = RE::NiMatrix3();
+        return;
+    }
+
+    // Build transform list for the rotation action
+    std::vector<Actions::SingleTransform> transforms;
+    transforms.reserve(m_objects.size());
+
+    for (size_t i = 0; i < m_objects.size(); ++i) {
+        const auto& obj = m_objects[i];
+        const auto& startState = m_rotationStartStates[i];
+
+        if (!obj.ref || !obj.ref->Get3D()) {
+            continue;
+        }
+
+        // Get current state (after rotation)
+        RE::NiTransform currentTransform = obj.ref->Get3D()->world;
+        RE::NiPoint3 currentEulers = obj.ref->GetAngle();
+
+        Actions::SingleTransform st;
+        st.formId = obj.formId;
+        // Initial state is the state when this rotation gesture STARTED (captured in StartLeftHandRotation)
+        st.initialTransform = startState.transform;
+        st.initialEulerAngles = startState.eulerAngles;
+        // Changed state is the current state (after the rotation)
+        st.changedTransform = currentTransform;
+        st.changedEulerAngles = currentEulers;
+
+        transforms.push_back(st);
+    }
+
+    if (transforms.empty()) {
+        spdlog::trace("RemoteGrabController: FinishLeftHandRotation - no valid transforms to record");
+        m_rotationStartStates.clear();
+        m_leftHandAccumulatedRotation = RE::NiMatrix3();
+        return;
+    }
+
+    // Record the rotation action to history
+    auto* history = Actions::ActionHistoryRepository::GetSingleton();
+    Util::ActionId actionId;
+
+    if (transforms.size() == 1) {
+        const auto& t = transforms[0];
+        actionId = history->AddTransform(t.formId, t.initialTransform, t.changedTransform,
+                                          t.initialEulerAngles, t.changedEulerAngles);
+        spdlog::info("RemoteGrabController: Recorded rotation undo entry for {:08X}, actionId={:016X}",
+            t.formId, actionId.Value());
+    } else {
+        actionId = history->AddMultiTransform(std::move(transforms));
+        spdlog::info("RemoteGrabController: Recorded multi-object rotation undo entry, actionId={:016X}",
+            actionId.Value());
+    }
+
+    // Track this action ID for removal when exiting remote mode
+    m_rotationUndoEntries.push_back(actionId);
+
+    // Reset state for next rotation gesture
+    m_rotationStartStates.clear();
+    m_leftHandAccumulatedRotation = RE::NiMatrix3();
+
+    spdlog::info("RemoteGrabController: Finished left-hand rotation mode (delta: x={:.3f}, y={:.3f}, z={:.3f})",
+        rotationDelta.x, rotationDelta.y, rotationDelta.z);
+}
+
+void RemoteGrabController::RemoveRotationUndoEntries()
+{
+    if (m_rotationUndoEntries.empty()) {
+        return;
+    }
+
+    auto* history = Actions::ActionHistoryRepository::GetSingleton();
+
+    // Remove all rotation undo entries (they're now included in the final placement action)
+    for (const auto& actionId : m_rotationUndoEntries) {
+        if (history->Remove(actionId)) {
+            spdlog::info("RemoteGrabController: Removed rotation undo entry {:016X}", actionId.Value());
+        } else {
+            spdlog::warn("RemoteGrabController: Failed to remove rotation undo entry {:016X}", actionId.Value());
+        }
+    }
+
+    m_rotationUndoEntries.clear();
 }
 
 } // namespace Grab

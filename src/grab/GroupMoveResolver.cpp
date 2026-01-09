@@ -17,7 +17,7 @@ bool GroupMoveResolver::IsClutterOrPhysicsObject(RE::TESObjectREFR* ref)
 }
 
 GroupMoveResolver::SkipReason GroupMoveResolver::GetSkipReason(
-    const std::vector<Selection::SelectionEntry>& selections,
+    const std::vector<Selection::SelectionInfo>& selections,
     bool groupMoveEnabled)
 {
     if (!groupMoveEnabled) {
@@ -42,14 +42,14 @@ GroupMoveResolver::SkipReason GroupMoveResolver::GetSkipReason(
 }
 
 bool GroupMoveResolver::ShouldSkipGroupMove(
-    const std::vector<Selection::SelectionEntry>& selections,
+    const std::vector<Selection::SelectionInfo>& selections,
     bool groupMoveEnabled)
 {
     return GetSkipReason(selections, groupMoveEnabled) != SkipReason::None;
 }
 
 size_t GroupMoveResolver::AutoIncludeTouchingObjects(
-    const std::vector<Selection::SelectionEntry>& selections,
+    const std::vector<Selection::SelectionInfo>& selections,
     bool groupMoveEnabled,
     const Config& config)
 {

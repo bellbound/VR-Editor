@@ -6,15 +6,22 @@
 #include <Windows.h>
 #include "../log.h"
 #include "../interfaces/ThreeDUIInterface001.h"
+#include "../IFrameUpdateListener.h"
+#include "../FrameCallbackDispatcher.h"
 #include "../EditModeInputManager.h"
 #include "../EditModeManager.h"
 #include "../selection/SelectionState.h"
+#include "../selection/DelayedHighlightRefreshManager.h"
 #include "../actions/UndoRedoController.h"
 #include "../actions/DeleteHandler.h"
 #include "../actions/SnapToGroundHandler.h"
 #include "../actions/CopyHandler.h"
+#include "../actions/ActionHistoryRepository.h"
 #include "../util/VRNodes.h"
 #include "../gallery/GalleryManager.h"
+#include "../persistence/ChangedObjectRegistry.h"
+#include "../grab/RemoteGrabController.h"
+#include "MenuViewportManager.h"
 #include "SelectionMenuHelpers.h"
 #include "openvr.h"
 
@@ -28,7 +35,7 @@ enum class SelectionAction {
 
 // Context menu states - controls what the context-dependent wheel displays
 enum class ContextMenuState {
-    Hidden,           // No context content (no selection & not browsing gallery)
+    Hidden,           // No selection - shows only close handle orb
     SelectionMode,    // Object selected - snap/copy/delete/save-to-gallery
     GalleryBrowse     // Browsing gallery - gallery items + back button
 };
@@ -36,7 +43,7 @@ enum class ContextMenuState {
 // Callback when a selection action is chosen
 typedef void (*SelectionActionCallback)(SelectionAction action);
 
-class SelectionMenu
+class SelectionMenu : public IFrameUpdateListener
 {
 public:
     static SelectionMenu* GetSingleton()
@@ -69,6 +76,9 @@ public:
             RE::DebugNotification("[In-Game Patcher] Please update to the latest version");
         }
 
+        // Register for frame callbacks (only in edit mode)
+        FrameCallbackDispatcher::GetSingleton()->Register(this, true);
+
         spdlog::info("SelectionMenu::Initialize - 3D UI subsystems initialized successfully (version {})", interfaceVersion);
         m_initialized = true;
         return true;
@@ -76,6 +86,9 @@ public:
 
     void Shutdown()
     {
+        // Unregister from frame callbacks
+        FrameCallbackDispatcher::GetSingleton()->Unregister(this);
+
         if (m_root) {
             m_root->SetVisible(false);
         }
@@ -140,11 +153,26 @@ public:
         wheelConfig.radius = 50.0f;
         wheelConfig.itemSpacing = 12.0f;
         wheelConfig.ringSpacing = 8.0f;
-        wheelConfig.firstRingSpacing = 12.0f;
+        wheelConfig.firstRingSpacing = 15.0f;
 
         m_contextDependentWheel = m_api->CreateScrollWheel(wheelConfig);
         if (m_contextDependentWheel) {
             m_root->AddChild(m_contextDependentWheel);
+        }
+
+        // === Create Collapsed Mode Orb ===
+        // This orb is shown when the menu is collapsed (user not looking at it)
+        // Same appearance and behavior as the main anchor orb
+        P3DUI::ElementConfig collapsedOrbConfig = P3DUI::ElementConfig::Default("collapsed_orb");
+        collapsedOrbConfig.modelPath = "meshes\\3DUI\\orb.nif";
+        collapsedOrbConfig.scale = 0.3f;
+        collapsedOrbConfig.facingMode = P3DUI::FacingMode::None;
+        collapsedOrbConfig.isAnchorHandle = true;  // Allows grabbing to reposition
+
+        m_collapsedOrb = m_api->CreateElement(collapsedOrbConfig);
+        if (m_collapsedOrb) {
+            m_root->AddChild(m_collapsedOrb);
+            m_collapsedOrb->SetVisible(false);  // Start hidden (menu starts expanded)
         }
 
         // === Create Tool Row ===
@@ -189,11 +217,20 @@ public:
         // Reset to initial state
         m_contextMenuState = ContextMenuState::Hidden;
 
+        // Reset viewport manager - menu starts expanded
+        m_viewportManager.Reset();
+        if (m_collapsedOrb) {
+            m_collapsedOrb->SetVisible(false);
+        }
+
         // Populate menus based on current selection
         auto* selectionState = Selection::SelectionState::GetSingleton();
         if (selectionState->GetSelectionCount() > 0) {
             m_contextMenuState = ContextMenuState::SelectionMode;
             PopulateSelectionModeWheel();
+        } else {
+            // No selection - show just the close orb
+            PopulateHiddenModeWheel();
         }
         PopulateToolRow();
 
@@ -246,8 +283,15 @@ public:
                 SetContextMenuState(newState);
             }
 
+            // Wheel is always visible now (Hidden state shows just the close orb)
             if (m_contextDependentWheel) {
-                m_contextDependentWheel->SetVisible(count > 0);
+                m_contextDependentWheel->SetVisible(true);
+            }
+
+            // Always refresh the save button when in selection mode to reflect
+            // whether the current selection is in the gallery
+            if (m_contextMenuState == ContextMenuState::SelectionMode) {
+                RefreshSaveToGalleryButton();
             }
         }
 
@@ -275,8 +319,9 @@ public:
 
         switch (newState) {
             case ContextMenuState::Hidden:
+                PopulateHiddenModeWheel();
                 if (m_contextDependentWheel) {
-                    m_contextDependentWheel->SetVisible(false);
+                    m_contextDependentWheel->SetVisible(true);
                 }
                 break;
 
@@ -330,11 +375,85 @@ public:
         m_selectionActionCallback = callback;
     }
 
+    // IFrameUpdateListener interface
+    void OnFrameUpdate(float deltaTime) override
+    {
+        if (!IsMenuOpen()) {
+            return;
+        }
+
+        // Get menu world position for viewport check
+        RE::NiPoint3 menuPos = GetMenuWorldPosition();
+
+        // Update viewport manager and check if state changed
+        if (m_viewportManager.Update(menuPos)) {
+            // State changed - update visibility
+            SetViewportExpandedState(m_viewportManager.IsExpanded());
+        }
+    }
+
 private:
     SelectionMenu() = default;
     ~SelectionMenu() = default;
     SelectionMenu(const SelectionMenu&) = delete;
     SelectionMenu& operator=(const SelectionMenu&) = delete;
+
+    // Get the menu's current world position for viewport calculations
+    RE::NiPoint3 GetMenuWorldPosition() const
+    {
+        if (!m_root) {
+            return RE::NiPoint3{0, 0, 0};
+        }
+
+        // Use 3DUI's actual world position calculation
+        // ProjectileDriver::GetWorldPosition() for root drivers returns anchor + localPosition
+        // without applying rotation, so we must match that here
+        float x, y, z;
+        m_root->GetWorldPosition(x, y, z);
+        return RE::NiPoint3{x, y, z};
+    }
+
+    // Set the menu to expanded (full) or collapsed (orb only) state
+    void SetViewportExpandedState(bool expanded)
+    {
+        if (!m_root) return;
+
+        if (expanded) {
+            // Show full menu, hide collapsed orb
+            if (m_contextDependentWheel) {
+                // Wheel is always visible (Hidden state shows just the close orb)
+                m_contextDependentWheel->SetVisible(true);
+            }
+            if (m_toolRow) {
+                m_toolRow->SetVisible(true);
+            }
+            if (m_selectionCountText) {
+                m_selectionCountText->SetVisible(
+                    Selection::SelectionState::GetSingleton()->GetSelectionCount() > 0);
+            }
+            if (m_collapsedOrb) {
+                m_collapsedOrb->SetVisible(false);
+            }
+
+            spdlog::info("SelectionMenu: Expanded to full menu");
+        } else {
+            // Hide full menu, show collapsed orb
+            if (m_contextDependentWheel) {
+                m_contextDependentWheel->SetVisible(false);
+            }
+            if (m_toolRow) {
+                m_toolRow->SetVisible(false);
+            }
+            if (m_selectionCountText) {
+                m_selectionCountText->SetVisible(false);
+            }
+            if (m_collapsedOrb) {
+                m_collapsedOrb->SetVisible(true);
+            }
+
+            spdlog::info("SelectionMenu: Collapsed to orb only");
+        }
+    }
 
     // Position the menu relative to HMD: forward and at hip height
     // Since VRAnchor is HMD, local position is relative to the headset
@@ -415,8 +534,9 @@ private:
         // Handle activation events
         if (event->type == P3DUI::EventType::Activate) {
             // Close handle - close menu (exits edit mode)
-            if (id == "close_handle") {
-                spdlog::info("SelectionMenu: Close handle activated - closing menu");
+            // All anchor orbs (close_handle, gallery_anchor, collapsed_orb) have the same behavior
+            if (id == "close_handle" || id == "gallery_anchor" || id == "collapsed_orb") {
+                spdlog::info("SelectionMenu: Anchor orb '{}' activated - closing menu", id);
                 Close();
                 return true;
             }
@@ -450,6 +570,16 @@ private:
                     gallery->AddObject(selected);
                     RefreshSaveToGalleryButton();  // Switch to "remove" icon
                     UpdateGalleryButtonVisibility();  // Show gallery button if first item
+
+                    // Log all gallery items after save
+                    const auto& items = gallery->GetObjects();
+                    spdlog::info("=== Gallery Contents ({} items) ===", items.size());
+                    for (size_t i = 0; i < items.size(); i++) {
+                        const auto& item = items[i];
+                        spdlog::info("  [{}] '{}' mesh='{}' scale={:.3f}",
+                            i, item.displayName, item.meshPath, item.targetScale);
+                    }
+                    spdlog::info("=== End Gallery Contents ===");
                 }
                 return true;
             }
@@ -480,8 +610,46 @@ private:
                             index, items[index].displayName);
                         auto* placed = gallery->PlaceObject(items[index]);
                         if (placed) {
-                            // Auto-select the placed object
-                            Selection::SelectionState::GetSingleton()->SetSingleSelection(placed);
+                            // Record undo action for gallery placement
+                            // Using CopyAction since the undo/redo semantics are identical:
+                            // Undo = disable (hide) the placed object
+                            // Redo = enable (show) it again
+                            Util::ActionId actionId = Util::UUID::Generate();
+
+                            // Build transform from placed object
+                            RE::NiTransform transform;
+                            if (auto* node = placed->Get3D()) {
+                                transform = node->world;
+                            } else {
+                                transform.translate = placed->GetPosition();
+                                transform.scale = 1.0f;
+                            }
+
+                            // Get base form ID for persistence tracking
+                            RE::FormID baseFormId = 0;
+                            if (auto* baseObj = placed->GetBaseObject()) {
+                                baseFormId = baseObj->GetFormID();
+                            }
+
+                            // Register with ChangedObjectRegistry for persistence
+                            Persistence::ChangedObjectRegistry::GetSingleton()->RegisterCreatedObject(
+                                placed, baseFormId, transform, actionId);
+
+                            // Record CopyAction for undo support
+                            // originalFormId is 0 since this is from gallery, not a copy of existing ref
+                            Actions::SingleCopy copy;
+                            copy.originalFormId = 0;
+                            copy.createdFormId = placed->GetFormID();
+                            copy.transform = transform;
+
+                            std::vector<Actions::SingleCopy> copies;
+                            copies.push_back(copy);
+                            Actions::CopyAction action(std::move(copies));
+                            action.actionId = actionId;
+                            Actions::ActionHistoryRepository::GetSingleton()->Add(std::move(action));
+
+                            spdlog::info("SelectionMenu: Recorded gallery placement action for {:08X}",
+                                placed->GetFormID());
                         }
                         // Gallery stays open - no state change
                     }
@@ -494,6 +662,18 @@ private:
             // === Tool Row Actions ===
             if (id == "tool_gallery") {
                 spdlog::info("SelectionMenu: Gallery tool selected - opening gallery");
+
+                // Log all gallery items when opening
+                auto* gallery = Gallery::GalleryManager::GetSingleton();
+                const auto& items = gallery->GetObjects();
+                spdlog::info("=== Opening Gallery ({} items) ===", items.size());
+                for (size_t i = 0; i < items.size(); i++) {
+                    const auto& item = items[i];
+                    spdlog::info("  [{}] '{}' mesh='{}' scale={:.3f}",
+                        i, item.displayName, item.meshPath, item.targetScale);
+                }
+                spdlog::info("=== End Gallery Contents ===");
+
                 SetContextMenuState(ContextMenuState::GalleryBrowse);
                 return true;
             }
@@ -515,6 +695,14 @@ private:
                 Actions::UndoRedoController::GetSingleton()->PerformRedo();
                 return true;
             }
+            if (id == "tool_group_move") {
+                bool newState = !Grab::RemoteGrabController::IsGroupMoveEnabled();
+                Grab::RemoteGrabController::SetGroupMoveEnabled(newState);
+                spdlog::info("SelectionMenu: Group Move toggled to {}", newState ? "ON" : "OFF");
+                // Refresh tool row to update button appearance
+                PopulateToolRow();
+                return true;
+            }
         }
 
         return false;
@@ -525,6 +713,29 @@ private:
         if (m_selectionActionCallback) {
             m_selectionActionCallback(action);
         }
+    }
+
+    // Populate the context dependent scroll wheel for hidden mode (no selection)
+    // Shows: just a close handle orb in the center
+    void PopulateHiddenModeWheel()
+    {
+        if (!m_contextDependentWheel || !m_api) return;
+
+        m_contextDependentWheel->Clear();
+
+        // Close handle (anchor) - central orb that closes the menu
+        P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("close_handle");
+        closeConfig.modelPath = "meshes\\3DUI\\orb.nif";
+        closeConfig.scale = 0.3f;
+        closeConfig.facingMode = P3DUI::FacingMode::None;
+        closeConfig.isAnchorHandle = true;
+
+        auto* closeHandle = m_api->CreateElement(closeConfig);
+        if (closeHandle) {
+            m_contextDependentWheel->AddChild(closeHandle);
+        }
+
+        spdlog::info("SelectionMenu::PopulateHiddenModeWheel - Added close handle orb");
     }
 
     // Populate the context dependent scroll wheel for selection mode
@@ -682,6 +893,7 @@ private:
         m_toolRow->Clear();
         m_galleryButton = nullptr;
         m_backButton = nullptr;
+        m_groupMoveButton = nullptr;
 
         auto* gallery = Gallery::GalleryManager::GetSingleton();
         bool inGalleryMode = (m_contextMenuState == ContextMenuState::GalleryBrowse);
@@ -739,8 +951,23 @@ private:
             m_toolRow->AddChild(redoButton);
         }
 
-        spdlog::info("SelectionMenu::PopulateToolRow - Added {} tool buttons (inGalleryMode: {}, hasGalleryItems: {})",
-            (inGalleryMode ? 3 : (hasGalleryItems ? 3 : 2)), inGalleryMode, hasGalleryItems);
+        // Group Move toggle button - shows highlighted when enabled
+        bool groupMoveEnabled = Grab::RemoteGrabController::IsGroupMoveEnabled();
+        P3DUI::ElementConfig groupMoveConfig = P3DUI::ElementConfig::Default("tool_group_move");
+        groupMoveConfig.texturePath = groupMoveEnabled
+            ? "textures\\VRBuildMode\\group-move-highlight.dds"
+            : "textures\\VRBuildMode\\group-move.dds";
+        groupMoveConfig.tooltip = groupMoveEnabled ? L"Group Move: ON" : L"Group Move: OFF";
+        groupMoveConfig.scale = 0.3f;
+        groupMoveConfig.facingMode = P3DUI::FacingMode::None;
+
+        m_groupMoveButton = m_api->CreateElement(groupMoveConfig);
+        if (m_groupMoveButton) {
+            m_toolRow->AddChild(m_groupMoveButton);
+        }
+
+        spdlog::info("SelectionMenu::PopulateToolRow - Added {} tool buttons (inGalleryMode: {}, hasGalleryItems: {}, groupMove: {})",
+            (inGalleryMode ? 4 : (hasGalleryItems ? 4 : 3)), inGalleryMode, hasGalleryItems, groupMoveEnabled);
     }
 
     P3DUI::Interface001* m_api = nullptr;
@@ -753,6 +980,15 @@ private:
     P3DUI::Element* m_galleryButton = nullptr;      // "Open Gallery" in tool row
     P3DUI::Element* m_backButton = nullptr;         // "Back" in tool row (replaces gallery when browsing)
     P3DUI::Element* m_saveToGalleryButton = nullptr; // "Save to Gallery" / "Remove from Gallery" in context wheel
+
+    // Tool row toggle buttons
+    P3DUI::Element* m_groupMoveButton = nullptr;    // "Group Move" toggle in tool row
+
+    // Collapsed mode orb (shown when menu is collapsed due to user not looking at it)
+    P3DUI::Element* m_collapsedOrb = nullptr;
+
+    // Viewport manager for collapsed/expanded state based on HMD direction
+    UI::MenuViewportManager m_viewportManager;
 
     // Context menu state (UI only - doesn't affect EditMode)
     ContextMenuState m_contextMenuState = ContextMenuState::Hidden;

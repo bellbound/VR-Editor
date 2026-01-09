@@ -242,6 +242,104 @@ bool DeferredCollisionUpdateManager::IsPlayerStandingOn(RE::TESObjectREFR* ref) 
     return false;
 }
 
+bool DeferredCollisionUpdateManager::IsActorStandingOn(RE::Actor* actor, RE::hkpRigidBody* objectRigidBody) const
+{
+    if (!actor || !objectRigidBody) return false;
+
+    // Get the actor's character controller
+    auto* charController = actor->GetCharController();
+    if (!charController) return false;
+
+    // Check if the supportBody matches our object's rigid body
+    auto* supportBody = charController->supportBody.get();
+
+    return supportBody == objectRigidBody;
+}
+
+bool DeferredCollisionUpdateManager::IsNPCStandingOn(RE::TESObjectREFR* ref) const
+{
+    if (!ref) return false;
+
+    // Get the object's 3D node and its collision object
+    auto* node = ref->Get3D();
+    if (!node) return false;
+
+    auto* collisionObject = node->GetCollisionObject();
+    if (!collisionObject) return false;
+
+    // Get the rigid body wrapper
+    auto* bhkRigid = collisionObject->GetRigidBody();
+    if (!bhkRigid) return false;
+
+    // Get the underlying Havok rigid body
+    auto* objectRigidBody = bhkRigid->GetRigidBody();
+    if (!objectRigidBody) return false;
+
+    // Get the cell containing the object
+    auto* cell = ref->GetParentCell();
+    if (!cell) return false;
+
+    // Search for NPCs near the object
+    // Use a reasonable search radius (500 units should cover most cases)
+    RE::NiPoint3 objPos = ref->GetPosition();
+    constexpr float kSearchRadius = 500.0f;
+
+    bool foundNPC = false;
+
+    cell->ForEachReferenceInRange(objPos, kSearchRadius,
+        [&](RE::TESObjectREFR* candidate) -> RE::BSContainer::ForEachResult {
+            // Skip if null or is the object itself
+            if (!candidate || candidate == ref) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+
+            // Check if it's an actor (NPC)
+            auto* actor = candidate->As<RE::Actor>();
+            if (!actor) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+
+            // Skip the player - we have a separate check for that
+            if (actor->IsPlayerRef()) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+
+            // Skip dead NPCs
+            if (actor->IsDead()) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+
+            // Check if this NPC is standing on our object
+            if (IsActorStandingOn(actor, objectRigidBody)) {
+                spdlog::trace("DeferredCollisionUpdateManager: NPC {:08X} is standing on {:08X}",
+                    actor->GetFormID(), ref->GetFormID());
+                foundNPC = true;
+                return RE::BSContainer::ForEachResult::kStop;
+            }
+
+            return RE::BSContainer::ForEachResult::kContinue;
+        });
+
+    return foundNPC;
+}
+
+bool DeferredCollisionUpdateManager::IsAnyActorStandingOn(RE::TESObjectREFR* ref) const
+{
+    if (!ref) return false;
+
+    // Check player first (most common case, and cheaper check)
+    if (IsPlayerStandingOn(ref)) {
+        return true;
+    }
+
+    // Check NPCs
+    if (IsNPCStandingOn(ref)) {
+        return true;
+    }
+
+    return false;
+}
+
 RE::bhkCharacterController* DeferredCollisionUpdateManager::GetPlayerCharController() const
 {
     auto* player = RE::PlayerCharacter::GetSingleton();

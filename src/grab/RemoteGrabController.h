@@ -7,6 +7,7 @@
 #include "TransformSmoother.h"
 #include "ThumbstickAccelerationHelper.h"
 #include "RemoteNPCPlacementManager.h"
+#include "../util/UUID.h"
 #include <RE/Skyrim.h>
 #include <vector>
 
@@ -27,6 +28,10 @@ struct RemoteGrabObject {
     // Collision management during grab
     PositioningUtil::CollisionState collisionState;  // Tracks disabled collision state
     bool collisionDisabled = false;                   // True if collision was disabled on enter
+
+    // Ground snap state - tracks whether object was snapped during movement
+    // Used during finalization to preserve the snapped position/rotation
+    bool wasGroundSnapped = false;
 };
 
 // RemoteGrabController: Manages "laser pointer" style remote object manipulation
@@ -96,9 +101,16 @@ private:
     // B-button callback for ground snap modifier
     bool OnBButtonPressed(bool isLeft, bool isReleased, vr::EVRButtonId buttonId);
 
-    // Get hand position and forward direction
+    // Left trigger callback for hand rotation mode
+    bool OnLeftTrigger(bool isLeft, uint32_t axisIndex, float x, float y);
+
+    // Get hand position and forward direction (right hand)
     RE::NiPoint3 GetHandPosition() const;
     RE::NiPoint3 GetHandForward() const;
+
+    // Get left hand position and rotation
+    RE::NiPoint3 GetLeftHandPosition() const;
+    RE::NiMatrix3 GetLeftHandRotation() const;
 
     // Calculate the center point for a group of objects
     // z = minimum z of all objects, x/y = average of all objects
@@ -126,6 +138,12 @@ private:
 
     // Record all object transforms to action history
     void RecordActions();
+
+    // Left-hand rotation mode helpers
+    void StartLeftHandRotation();    // Called when left trigger pressed
+    void UpdateLeftHandRotation();   // Called each frame while rotating
+    void FinishLeftHandRotation();   // Called when left trigger released
+    void RemoveRotationUndoEntries(); // Called on exit to clean up temp rotation actions
 
     // Finalize object positions (restore collision, sync Havok)
     void FinalizePositions();
@@ -165,6 +183,25 @@ private:
     // Input callback IDs
     InputManager::CallbackId m_axisCallbackId = InputManager::InvalidCallbackId;
     InputManager::CallbackId m_bButtonCallbackId = InputManager::InvalidCallbackId;
+    InputManager::CallbackId m_leftTriggerCallbackId = InputManager::InvalidCallbackId;
+
+    // Left-hand rotation state
+    bool m_leftTriggerHeld = false;           // True while left trigger is pressed (rotation mode)
+    float m_leftTriggerValue = 0.0f;          // Current trigger axis value
+    RE::NiMatrix3 m_leftHandStartRotation;    // Left hand rotation when trigger pressed
+    RE::NiMatrix3 m_leftHandAccumulatedRotation; // Accumulated rotation from left hand
+
+    // Per-object state captured when a rotation gesture starts
+    // Used for the rotation undo entry's "initial" state
+    struct RotationStartState {
+        RE::NiTransform transform;
+        RE::NiPoint3 eulerAngles;
+    };
+    std::vector<RotationStartState> m_rotationStartStates;
+
+    // Tracks rotation undo entries for cleanup on exit
+    // These are removed when exiting RemoteGrabState since the final placement action includes the rotation
+    std::vector<Util::ActionId> m_rotationUndoEntries;
 
     // Ground snap toggle state (press B to toggle on/off)
     // Resets to OFF when starting a new grab
@@ -172,7 +209,7 @@ private:
 
     // Group move mode - when enabled, touching objects are auto-included in selection
     // Persists across grabs, toggled via UI button
-    static inline bool s_groupMoveEnabled = false;
+    static inline bool s_groupMoveEnabled = true;
 
 public:
     // Toggle group move mode on/off

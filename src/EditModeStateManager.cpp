@@ -175,12 +175,10 @@ bool EditModeStateManager::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
                 if (auto* hoveredRef = Selection::HoverStateManager::GetSingleton()->GetHoveredObject()) {
                     m_triggerPressHoverTarget = hoveredRef;
                     m_triggerPressHoverFormId = hoveredRef->GetFormID();
-                    spdlog::trace("EditModeStateManager: Trigger pressed on hover target {:08X}",
-                        m_triggerPressHoverFormId);
+
                 } else {
                     m_triggerPressHoverTarget = nullptr;
                     m_triggerPressHoverFormId = 0;
-                    spdlog::trace("EditModeStateManager: Trigger pressed with no hover target");
                 }
                 break;
 
@@ -205,14 +203,7 @@ bool EditModeStateManager::OnAButtonPressed(bool isLeft, bool isReleased, vr::EV
     // Track A button state for multi-select modifier
     m_aButtonHeld = !isReleased;
 
-    if (m_aButtonHeld) {
-        spdlog::trace("EditModeStateManager: A button held (multi-select mode)");
-    } else {
-        spdlog::trace("EditModeStateManager: A button released (single-select mode)");
-        // Selection persists - only cleared by:
-        // 1. Single-select (clicking without A held)
-        // 2. Entering HandPlacement mode
-    }
+
 
     // Don't consume the input - let other systems use A button too
     return false;
@@ -277,7 +268,6 @@ void EditModeStateManager::OnFrameUpdate(float deltaTime)
                     EnterRemotePlacement();
                 } else {
                     // No valid hover target - just clear tracking and stay in Selecting
-                    spdlog::trace("EditModeStateManager: Hold threshold but no valid hover target");
                     m_triggerPressHoverTarget = nullptr;
                     m_triggerPressHoverFormId = 0;
                 }

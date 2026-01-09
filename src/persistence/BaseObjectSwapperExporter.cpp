@@ -9,6 +9,77 @@
 
 namespace Persistence {
 
+namespace {
+    // Helper to format form ID as hex string
+    std::string FormatFormID(RE::FormID formId) {
+        char buffer[16];
+        snprintf(buffer, sizeof(buffer), "%08X", formId);
+        return buffer;
+    }
+
+    // Helper to get a usable identifier for a form (editor ID preferred, else form ID)
+    std::string GetFormIdentifier(RE::TESForm* form) {
+        if (!form) return "";
+
+        // Prefer editor ID
+        const char* editorId = form->GetFormEditorID();
+        if (editorId && editorId[0] != '\0') {
+            return editorId;
+        }
+
+        // Fall back to form ID
+        return FormatFormID(form->GetFormID());
+    }
+
+    // Get a fallback location name from form key when locationName is empty
+    std::string GetFallbackLocationName(const std::string& formKey) {
+        RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
+        if (runtimeFormId == 0) {
+            return "Unknown";
+        }
+
+        auto* form = RE::TESForm::LookupByID(runtimeFormId);
+        auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
+        if (!ref) {
+            return "Unknown";
+        }
+
+        // Try current location
+        auto* location = ref->GetCurrentLocation();
+        if (location) {
+            const char* name = location->GetFullName();
+            if (name && name[0] != '\0') {
+                return name;
+            }
+            std::string identifier = GetFormIdentifier(location);
+            if (!identifier.empty()) {
+                return identifier;
+            }
+        }
+
+        // Try parent cell
+        auto* cell = ref->GetParentCell();
+        if (cell) {
+            // Try cell's parent location display name + cell form ID
+            auto* cellLocation = cell->GetLocation();
+            if (cellLocation) {
+                const char* cellLocName = cellLocation->GetFullName();
+                if (cellLocName && cellLocName[0] != '\0') {
+                    return std::string(cellLocName) + "_" + FormatFormID(cell->GetFormID());
+                }
+            }
+
+            // Use cell's identifier (editor ID or form ID)
+            std::string cellIdentifier = GetFormIdentifier(cell);
+            if (!cellIdentifier.empty()) {
+                return cellIdentifier;
+            }
+        }
+
+        return "Unknown";
+    }
+} // anonymous namespace
+
 BaseObjectSwapperExporter* BaseObjectSwapperExporter::GetSingleton()
 {
     static BaseObjectSwapperExporter instance;
@@ -212,10 +283,10 @@ BaseObjectSwapperExporter::GroupEntriesByLocation(
             continue;
         }
 
-        // Determine location name (use "Unknown" if not set)
+        // Determine location name (derive from form key if not set)
         std::string location = data->locationName;
         if (location.empty()) {
-            location = "Unknown";
+            location = GetFallbackLocationName(formKey);
         }
 
         // Convert to BOS entry, passing the deleted flag from save data
