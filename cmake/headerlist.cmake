@@ -48,6 +48,7 @@ set(headers ${headers}
     src/persistence/AddedObjectsExporter.h
     src/gallery/GalleryItem.h
     src/gallery/GalleryManager.h
+    src/gallery/GalleryPlacementUtil.h
     external/VRManagerAPI.h
     external/PapyrusVRTypes.h
     external/VRHookAPI.h

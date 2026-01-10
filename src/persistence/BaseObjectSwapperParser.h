@@ -38,10 +38,11 @@ struct BOSTransformEntry {
     static std::optional<BOSTransformEntry> FromIniLine(std::string_view line);
 };
 
-// Represents all entries for a single location's INI file
-struct BOSLocationData {
-    std::string locationName;
-    std::string iniFileName;         // "VREditor_{locationName}_SWAP.ini"
+// Represents all entries for a single cell's INI file
+struct BOSCellData {
+    std::string cellFormKey;         // "0x3C~Skyrim.esm"
+    std::string cellEditorId;        // "WhiterunExterior01" (may be empty)
+    std::string iniFileName;         // "VREditor_{cellId}_SWAP.ini"
     std::vector<BOSTransformEntry> entries;
 };
 
@@ -53,7 +54,7 @@ struct BOSLocationData {
 // - Validate entries before writing
 //
 // File Format:
-// - Files are named: VREditor_{location name}_SWAP.ini
+// - Files are named: VREditor_{cellId}_SWAP.ini
 // - Located in Data folder
 // - Contains [Transforms] section with absolute position/rotation entries
 class BaseObjectSwapperParser {
@@ -81,9 +82,9 @@ public:
     bool WriteIniFile(const std::filesystem::path& filePath,
                       const std::vector<BOSTransformEntry>& entries) const;
 
-    // Write a location's data to its INI file
+    // Write a cell's data to its INI file
     // Creates the file if it doesn't exist
-    bool WriteLocationData(const BOSLocationData& data) const;
+    bool WriteCellData(const BOSCellData& data) const;
 
     // ========== Utilities ==========
 
@@ -95,13 +96,13 @@ public:
     // Creates the folder if it doesn't exist
     std::filesystem::path GetVREditorFolderPath() const;
 
-    // Build INI filename for a location (the main _SWAP.ini file BOS reads)
-    // Sanitizes location name for filesystem safety
-    static std::string BuildIniFileName(std::string_view locationName);
+    // Build INI filename for a cell (the main _SWAP.ini file BOS reads)
+    // Uses cellEditorId if available, otherwise uses sanitized cellFormKey
+    static std::string BuildIniFileName(std::string_view cellEditorId, std::string_view cellFormKey);
 
-    // Build session INI filename for a location (the _SWAP_session.ini file we write to)
+    // Build session INI filename for a cell (the _SWAP_session.ini file we write to)
     // This file is not locked by BOS since it doesn't know about it
-    static std::string BuildSessionIniFileName(std::string_view locationName);
+    static std::string BuildSessionIniFileName(std::string_view cellEditorId, std::string_view cellFormKey);
 
     // Get the session file path corresponding to a swap file path
     // e.g., "VREditor_Whiterun_SWAP.ini" -> "VREditor_Whiterun_SWAP_session.ini"

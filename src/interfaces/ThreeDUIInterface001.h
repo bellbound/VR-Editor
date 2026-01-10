@@ -93,12 +93,13 @@ enum class VRAnchorType : uint32_t {
 // =============================================================================
 
 enum class EventType : uint32_t {
-    HoverEnter = 0,     // Hand entered hover threshold
-    HoverExit  = 1,     // Hand exited hover threshold
-    GrabStart  = 2,     // Grab button pressed while hovering
-    GrabEnd    = 3,     // Grab button released
-    Activate   = 4,     // Activation button pressed while hovering
-    _Unknown   = 0xFFFFFFFF
+    HoverEnter   = 0,     // Hand entered hover threshold
+    HoverExit    = 1,     // Hand exited hover threshold
+    GrabStart    = 2,     // Grab button pressed while hovering
+    GrabEnd      = 3,     // Grab button released
+    ActivateDown = 4,     // Activation button pressed while hovering
+    ActivateUp   = 5,     // Activation button released
+    _Unknown     = 0xFFFFFFFF
 };
 
 struct Event {
@@ -424,6 +425,11 @@ struct Interface001 {
     // leftHand: check left hand hover state
     // anyHand: if true, checks both hands (returns true if either is hovering)
     virtual bool IsHovering(bool leftHand, bool anyHand) { return false; }
+
+    // Returns the currently hovered element for the specified hand, or nullptr if none.
+    // Checks ALL visible roots.
+    // isLeftHand: which hand to query
+    virtual Positionable* GetHoveredItem(bool isLeftHand) { return nullptr; }
 
     // === Reserved for future expansion ===
     virtual void _interface_reserved1() {}

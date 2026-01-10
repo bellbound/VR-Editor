@@ -6,6 +6,7 @@
 #include "grab/GrabSurfaceDetector.h"
 #include "visuals/ObjectHighlighter.h"
 #include "ui/SelectionMenu.h"
+#include "ui/GalleryMenu.h"
 #include "log.h"
 #include <cmath>
 
@@ -149,6 +150,9 @@ bool EditModeTransitioner::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
 
                 // Close the selection menu (this also handles the exit)
                 SelectionMenu::GetSingleton()->OnEditModeExit();
+
+                // Close the gallery menu if open
+                GalleryMenu::GetSingleton()->OnEditModeExit();
 
                 editModeManager->Exit();
             } else {

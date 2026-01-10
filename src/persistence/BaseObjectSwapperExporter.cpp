@@ -4,81 +4,11 @@
 #include <RE/T/TESObjectREFR.h>
 #include <RE/T/TESForm.h>
 #include <RE/T/TESModel.h>
+#include <RE/T/TESObjectCELL.h>
 #include <RE/E/ExtraTextDisplayData.h>
 #include <cmath>
 
 namespace Persistence {
-
-namespace {
-    // Helper to format form ID as hex string
-    std::string FormatFormID(RE::FormID formId) {
-        char buffer[16];
-        snprintf(buffer, sizeof(buffer), "%08X", formId);
-        return buffer;
-    }
-
-    // Helper to get a usable identifier for a form (editor ID preferred, else form ID)
-    std::string GetFormIdentifier(RE::TESForm* form) {
-        if (!form) return "";
-
-        // Prefer editor ID
-        const char* editorId = form->GetFormEditorID();
-        if (editorId && editorId[0] != '\0') {
-            return editorId;
-        }
-
-        // Fall back to form ID
-        return FormatFormID(form->GetFormID());
-    }
-
-    // Get a fallback location name from form key when locationName is empty
-    std::string GetFallbackLocationName(const std::string& formKey) {
-        RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
-        if (runtimeFormId == 0) {
-            return "Unknown";
-        }
-
-        auto* form = RE::TESForm::LookupByID(runtimeFormId);
-        auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
-        if (!ref) {
-            return "Unknown";
-        }
-
-        // Try current location
-        auto* location = ref->GetCurrentLocation();
-        if (location) {
-            const char* name = location->GetFullName();
-            if (name && name[0] != '\0') {
-                return name;
-            }
-            std::string identifier = GetFormIdentifier(location);
-            if (!identifier.empty()) {
-                return identifier;
-            }
-        }
-
-        // Try parent cell
-        auto* cell = ref->GetParentCell();
-        if (cell) {
-            // Try cell's parent location display name + cell form ID
-            auto* cellLocation = cell->GetLocation();
-            if (cellLocation) {
-                const char* cellLocName = cellLocation->GetFullName();
-                if (cellLocName && cellLocName[0] != '\0') {
-                    return std::string(cellLocName) + "_" + FormatFormID(cell->GetFormID());
-                }
-            }
-
-            // Use cell's identifier (editor ID or form ID)
-            std::string cellIdentifier = GetFormIdentifier(cell);
-            if (!cellIdentifier.empty()) {
-                return cellIdentifier;
-            }
-        }
-
-        return "Unknown";
-    }
-} // anonymous namespace
 
 BaseObjectSwapperExporter* BaseObjectSwapperExporter::GetSingleton()
 {
@@ -113,14 +43,16 @@ size_t BaseObjectSwapperExporter::ExportEntries(
         return 0;
     }
 
-    // Group entries by location
-    auto groupedEntries = GroupEntriesByLocation(entries);
+    // Group entries by cell
+    auto groupedEntries = GroupEntriesByCell(entries);
 
     auto* parser = BaseObjectSwapperParser::GetSingleton();
     size_t totalExported = 0;
 
-    for (const auto& [locationName, bosEntries] : groupedEntries) {
-        std::string iniFileName = BaseObjectSwapperParser::BuildIniFileName(locationName);
+    for (const auto& [cellFormKey, cellData] : groupedEntries) {
+        const auto& [cellEditorId, bosEntries] = cellData;
+
+        std::string iniFileName = BaseObjectSwapperParser::BuildIniFileName(cellEditorId, cellFormKey);
         auto dataPath = parser->GetDataFolderPath();
         auto filePath = dataPath / iniFileName;
 
@@ -266,11 +198,11 @@ RE::NiPoint3 BaseObjectSwapperExporter::MatrixToEulerDegrees(const RE::NiMatrix3
     );
 }
 
-std::unordered_map<std::string, std::vector<BOSTransformEntry>>
-BaseObjectSwapperExporter::GroupEntriesByLocation(
+std::unordered_map<std::string, std::pair<std::string, std::vector<BOSTransformEntry>>>
+BaseObjectSwapperExporter::GroupEntriesByCell(
     const std::vector<std::pair<std::string, const ChangedObjectRuntimeData*>>& entries)
 {
-    std::unordered_map<std::string, std::vector<BOSTransformEntry>> grouped;
+    std::unordered_map<std::string, std::pair<std::string, std::vector<BOSTransformEntry>>> grouped;
     size_t skippedCreated = 0;
 
     for (const auto& [formKey, data] : entries) {
@@ -283,10 +215,38 @@ BaseObjectSwapperExporter::GroupEntriesByLocation(
             continue;
         }
 
-        // Determine location name (derive from form key if not set)
-        std::string location = data->locationName;
-        if (location.empty()) {
-            location = GetFallbackLocationName(formKey);
+        // Resolve the reference to get its parent cell
+        RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
+        if (runtimeFormId == 0) {
+            spdlog::warn("BaseObjectSwapperExporter: Could not resolve {} to runtime FormID", formKey);
+            continue;
+        }
+
+        auto* form = RE::TESForm::LookupByID(runtimeFormId);
+        auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
+        if (!ref) {
+            spdlog::warn("BaseObjectSwapperExporter: Could not get reference for {}", formKey);
+            continue;
+        }
+
+        // Get parent cell
+        auto* cell = ref->GetParentCell();
+        if (!cell) {
+            spdlog::warn("BaseObjectSwapperExporter: Reference {} has no parent cell", formKey);
+            continue;
+        }
+
+        // Build cell identifiers
+        std::string cellFormKey = FormKeyUtil::BuildFormKey(cell);
+        std::string cellEditorId;
+        const char* editorId = cell->GetFormEditorID();
+        if (editorId && editorId[0] != '\0') {
+            cellEditorId = editorId;
+        }
+
+        if (cellFormKey.empty()) {
+            spdlog::warn("BaseObjectSwapperExporter: Could not build FormKey for cell of {}", formKey);
+            continue;
         }
 
         // Convert to BOS entry, passing the deleted flag from save data
@@ -296,7 +256,10 @@ BaseObjectSwapperExporter::GroupEntriesByLocation(
             data->saveData.wasDeleted
         );
 
-        grouped[location].push_back(std::move(bosEntry));
+        // Add to grouped map
+        auto& cellGroup = grouped[cellFormKey];
+        cellGroup.first = cellEditorId;  // Store editor ID
+        cellGroup.second.push_back(std::move(bosEntry));
     }
 
     if (skippedCreated > 0) {
@@ -304,7 +267,7 @@ BaseObjectSwapperExporter::GroupEntriesByLocation(
             skippedCreated);
     }
 
-    spdlog::trace("BaseObjectSwapperExporter: Grouped {} entries into {} locations",
+    spdlog::trace("BaseObjectSwapperExporter: Grouped {} entries into {} cells",
         entries.size() - skippedCreated, grouped.size());
 
     return grouped;

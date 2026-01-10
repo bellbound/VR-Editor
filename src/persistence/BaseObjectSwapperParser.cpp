@@ -345,7 +345,7 @@ bool BaseObjectSwapperParser::WriteIniFile(const std::filesystem::path& filePath
     return true;
 }
 
-bool BaseObjectSwapperParser::WriteLocationData(const BOSLocationData& data) const
+bool BaseObjectSwapperParser::WriteCellData(const BOSCellData& data) const
 {
     auto dataPath = GetDataFolderPath();
     auto filePath = dataPath / data.iniFileName;
@@ -385,22 +385,36 @@ std::filesystem::path BaseObjectSwapperParser::GetVREditorFolderPath() const
     return vrEditorPath;
 }
 
-std::string BaseObjectSwapperParser::BuildIniFileName(std::string_view locationName)
+std::string BaseObjectSwapperParser::BuildIniFileName(std::string_view cellEditorId, std::string_view cellFormKey)
 {
-    std::string sanitized = SanitizeForFilename(locationName);
-    if (sanitized.empty()) {
-        sanitized = "Unknown";
+    // Prefer editor ID, fall back to FormKey
+    std::string identifier;
+    if (!cellEditorId.empty()) {
+        identifier = SanitizeForFilename(cellEditorId);
+    } else {
+        identifier = SanitizeForFilename(cellFormKey);
     }
-    return "VREditor_" + sanitized + "_SWAP.ini";
+
+    if (identifier.empty()) {
+        identifier = "Unknown";
+    }
+    return "VREditor_" + identifier + "_SWAP.ini";
 }
 
-std::string BaseObjectSwapperParser::BuildSessionIniFileName(std::string_view locationName)
+std::string BaseObjectSwapperParser::BuildSessionIniFileName(std::string_view cellEditorId, std::string_view cellFormKey)
 {
-    std::string sanitized = SanitizeForFilename(locationName);
-    if (sanitized.empty()) {
-        sanitized = "Unknown";
+    // Prefer editor ID, fall back to FormKey
+    std::string identifier;
+    if (!cellEditorId.empty()) {
+        identifier = SanitizeForFilename(cellEditorId);
+    } else {
+        identifier = SanitizeForFilename(cellFormKey);
     }
-    return "VREditor_" + sanitized + "_SWAP_session.ini";
+
+    if (identifier.empty()) {
+        identifier = "Unknown";
+    }
+    return "VREditor_" + identifier + "_SWAP_session.ini";
 }
 
 std::filesystem::path BaseObjectSwapperParser::GetSessionFilePath(const std::filesystem::path& swapFilePath)

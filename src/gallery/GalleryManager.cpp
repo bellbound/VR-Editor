@@ -1,4 +1,5 @@
 #include "GalleryManager.h"
+#include "GalleryPlacementUtil.h"
 #include "../persistence/FormKeyUtil.h"
 #include "../log.h"
 #include <RE/T/TESDataHandler.h>
@@ -136,61 +137,7 @@ std::string GalleryManager::GetMeshPath(RE::TESObjectREFR* ref) const
 
 RE::TESObjectREFR* GalleryManager::PlaceObject(const GalleryItem& item)
 {
-    // Resolve the base form key to a runtime FormID
-    RE::FormID runtimeFormId = Persistence::FormKeyUtil::ResolveToRuntimeFormID(item.baseFormKey);
-    if (runtimeFormId == 0) {
-        spdlog::error("GalleryManager::PlaceObject - failed to resolve form key: {}", item.baseFormKey);
-        return nullptr;
-    }
-
-    // Look up the form
-    auto* form = RE::TESForm::LookupByID(runtimeFormId);
-    if (!form) {
-        spdlog::error("GalleryManager::PlaceObject - form not found for ID {:08X}", runtimeFormId);
-        return nullptr;
-    }
-
-    // Cast to bound object (required for placement)
-    auto* boundObj = form->As<RE::TESBoundObject>();
-    if (!boundObj) {
-        spdlog::error("GalleryManager::PlaceObject - form is not a TESBoundObject");
-        return nullptr;
-    }
-
-    // Get player
-    auto* player = RE::PlayerCharacter::GetSingleton();
-    if (!player) {
-        spdlog::error("GalleryManager::PlaceObject - player not available");
-        return nullptr;
-    }
-
-    // Calculate spawn position: 300 units in front of player
-    RE::NiPoint3 playerPos = player->GetPosition();
-    float yaw = player->GetAngleZ();  // Radians
-
-    // Forward vector in Skyrim's coordinate system
-    RE::NiPoint3 forward(std::sin(yaw), std::cos(yaw), 0.0f);
-    RE::NiPoint3 spawnPos = playerPos + (forward * 300.0f);
-
-    // Place the object at the player first, then move it
-    // PlaceObjectAtMe returns NiPointer, use .get() for raw pointer
-    auto newRefPtr = player->PlaceObjectAtMe(boundObj, false);
-    RE::TESObjectREFR* newRef = newRefPtr.get();
-    if (!newRef) {
-        spdlog::error("GalleryManager::PlaceObject - PlaceObjectAtMe failed");
-        return nullptr;
-    }
-
-    // Set the actual position
-    newRef->SetPosition(spawnPos);
-
-    // Update 3D position to reflect the change
-    newRef->Update3DPosition(true);
-
-    spdlog::info("GalleryManager::PlaceObject - placed '{}' at ({:.1f}, {:.1f}, {:.1f})",
-        item.displayName, spawnPos.x, spawnPos.y, spawnPos.z);
-
-    return newRef;
+    return GalleryPlacementUtil::PlaceInFrontOfPlayer(item);
 }
 
 void GalleryManager::Clear()

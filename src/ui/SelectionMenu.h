@@ -6,9 +6,6 @@
 #include <Windows.h>
 #include "../log.h"
 #include "../interfaces/ThreeDUIInterface001.h"
-#include "../IFrameUpdateListener.h"
-#include "../FrameCallbackDispatcher.h"
-#include "../EditModeInputManager.h"
 #include "../EditModeManager.h"
 #include "../selection/SelectionState.h"
 #include "../selection/DelayedHighlightRefreshManager.h"
@@ -19,11 +16,12 @@
 #include "../actions/ResetRotationHandler.h"
 #include "../actions/ActionHistoryRepository.h"
 #include "../util/VRNodes.h"
+#include "../util/InputManager.h"
 #include "../gallery/GalleryManager.h"
 #include "../persistence/ChangedObjectRegistry.h"
 #include "../grab/RemoteGrabController.h"
-#include "MenuViewportManager.h"
 #include "SelectionMenuHelpers.h"
+#include "GalleryMenu.h"
 #include "openvr.h"
 
 // Selection action types for the menu
@@ -37,14 +35,13 @@ enum class SelectionAction {
 // Context menu states - controls what the context-dependent wheel displays
 enum class ContextMenuState {
     Hidden,           // No selection - shows only close handle orb
-    SelectionMode,    // Object selected - snap/copy/delete/save-to-gallery
-    GalleryBrowse     // Browsing gallery - gallery items + back button
+    SelectionMode     // Object selected - snap/copy/delete/save-to-gallery
 };
 
 // Callback when a selection action is chosen
 typedef void (*SelectionActionCallback)(SelectionAction action);
 
-class SelectionMenu : public IFrameUpdateListener
+class SelectionMenu
 {
 public:
     static SelectionMenu* GetSingleton()
@@ -53,7 +50,7 @@ public:
         return &instance;
     }
 
-    // Initialize the 3D UI subsystems
+    // Initialize the 3D UI subsystems and register B button callback
     bool Initialize()
     {
         if (m_initialized) {
@@ -77,8 +74,20 @@ public:
             RE::DebugNotification("[In-Game Patcher] Please update to the latest version");
         }
 
-        // Register for frame callbacks (only in edit mode)
-        FrameCallbackDispatcher::GetSingleton()->Register(this, true);
+        // Register B button callback for quick-select menu
+        auto* inputManager = InputManager::GetSingleton();
+        if (inputManager->IsInitialized()) {
+            m_bButtonCallbackId = inputManager->AddVrButtonCallback(
+                vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu),
+                [this](bool isLeft, bool isReleased, vr::EVRButtonId buttonId) {
+                    return this->OnBButtonPressed(isLeft, isReleased);
+                },
+                100  // High priority for UI
+            );
+            spdlog::info("SelectionMenu::Initialize - B button callback registered with ID {}", m_bButtonCallbackId);
+        } else {
+            spdlog::warn("SelectionMenu::Initialize - InputManager not initialized, B button callback not registered");
+        }
 
         spdlog::info("SelectionMenu::Initialize - 3D UI subsystems initialized successfully (version {})", interfaceVersion);
         m_initialized = true;
@@ -87,8 +96,11 @@ public:
 
     void Shutdown()
     {
-        // Unregister from frame callbacks
-        FrameCallbackDispatcher::GetSingleton()->Unregister(this);
+        // Unregister B button callback
+        if (m_bButtonCallbackId != InputManager::InvalidCallbackId) {
+            InputManager::GetSingleton()->RemoveVrButtonCallback(m_bButtonCallbackId);
+            m_bButtonCallbackId = InputManager::InvalidCallbackId;
+        }
 
         if (m_root) {
             m_root->SetVisible(false);
@@ -97,15 +109,20 @@ public:
     }
 
     // Called by EditModeTransitioner when entering edit mode
+    // Menu no longer auto-shows - user must press B button
     void OnEditModeEnter()
     {
-        Show();
+        // Just ensure we're initialized, don't show menu
+        if (!m_initialized) {
+            Initialize();
+        }
+        spdlog::info("SelectionMenu::OnEditModeEnter - Edit mode entered, menu ready (press B to open)");
     }
 
     // Called by EditModeTransitioner when exiting edit mode
     void OnEditModeExit()
     {
-        // Just hide the menu - don't trigger Exit() again since we're already exiting
+        // Hide the menu if open
         if (m_root && m_root->IsVisible()) {
             m_root->SetVisible(false);
             spdlog::info("SelectionMenu::OnEditModeExit - Menu hidden");
@@ -113,7 +130,6 @@ public:
     }
 
     // One-time setup (called lazily on first Show)
-    // Also calculates and sets initial position based on HMD
     bool SetupMenu()
     {
         if (m_root) {
@@ -140,16 +156,11 @@ public:
             return false;
         }
 
-        // === Set initial position based on HMD ===
-        // Position at hip height, 30 units forward in HMD facing direction
-        PositionMenuAtHMDForward();
-
-        // Configure VR anchor (HMD for facing) and face the player
-        m_root->SetVRAnchor(P3DUI::VRAnchorType::HMD);
+        // Configure to use world positioning (no VR anchor attachment)
+        m_root->SetVRAnchor(P3DUI::VRAnchorType::None);
         m_root->SetFacingMode(P3DUI::FacingMode::Full);
 
         // === Create Context Dependent ScrollWheel ===
-        // Single wheel that swaps its elements based on selection state
         P3DUI::ScrollWheelConfig wheelConfig = P3DUI::ScrollWheelConfig::Default("context_dependent_wheel");
         wheelConfig.radius = 50.0f;
         wheelConfig.itemSpacing = 12.0f;
@@ -159,21 +170,6 @@ public:
         m_contextDependentWheel = m_api->CreateScrollWheel(wheelConfig);
         if (m_contextDependentWheel) {
             m_root->AddChild(m_contextDependentWheel);
-        }
-
-        // === Create Collapsed Mode Orb ===
-        // This orb is shown when the menu is collapsed (user not looking at it)
-        // Same appearance and behavior as the main anchor orb
-        P3DUI::ElementConfig collapsedOrbConfig = P3DUI::ElementConfig::Default("collapsed_orb");
-        collapsedOrbConfig.modelPath = "meshes\\3DUI\\orb.nif";
-        collapsedOrbConfig.scale = 0.3f;
-        collapsedOrbConfig.facingMode = P3DUI::FacingMode::None;
-        collapsedOrbConfig.isAnchorHandle = true;  // Allows grabbing to reposition
-
-        m_collapsedOrb = m_api->CreateElement(collapsedOrbConfig);
-        if (m_collapsedOrb) {
-            m_root->AddChild(m_collapsedOrb);
-            m_collapsedOrb->SetVisible(false);  // Start hidden (menu starts expanded)
         }
 
         // === Create Tool Row ===
@@ -203,7 +199,8 @@ public:
         return true;
     }
 
-    void Show()
+    // Show the menu at the specified hand position
+    void ShowAtHand(bool isLeftHand)
     {
         if (!m_initialized) return;
         if (IsMenuOpen()) return;
@@ -213,16 +210,17 @@ public:
             return;
         }
 
-        spdlog::info("SelectionMenu::Show - Opening menu");
+        // Remember which hand opened the menu
+        m_menuOpenedByLeftHand = isLeftHand;
+
+        // Position at hand
+        PositionMenuAtHand(isLeftHand);
+
+        spdlog::info("SelectionMenu::ShowAtHand - Opening menu at {} hand",
+            isLeftHand ? "left" : "right");
 
         // Reset to initial state
         m_contextMenuState = ContextMenuState::Hidden;
-
-        // Reset viewport manager - menu starts expanded
-        m_viewportManager.Reset();
-        if (m_collapsedOrb) {
-            m_collapsedOrb->SetVisible(false);
-        }
 
         // Populate menus based on current selection
         auto* selectionState = Selection::SelectionState::GetSingleton();
@@ -241,23 +239,18 @@ public:
         // Show menu
         m_root->SetVisible(true);
 
-        spdlog::info("SelectionMenu::Show - Menu opened");
+        spdlog::info("SelectionMenu::ShowAtHand - Menu opened");
     }
 
-    // Close the menu - this exits edit mode
-    void Close()
+    // Hide the menu (does NOT exit edit mode)
+    void Hide()
     {
         if (!m_root || !m_root->IsVisible()) {
             return;
         }
 
-        // Hide menu
         m_root->SetVisible(false);
-
-        spdlog::info("SelectionMenu::Close - Menu closed, exiting edit mode");
-
-        // Exit edit mode (this will trigger OnEditModeExit, but menu is already hidden)
-        EditModeManager::GetSingleton()->Exit();
+        spdlog::info("SelectionMenu::Hide - Menu hidden");
     }
 
     // Update context dependent wheel visibility based on SelectionState
@@ -268,32 +261,23 @@ public:
         auto* selectionState = Selection::SelectionState::GetSingleton();
         size_t count = selectionState->GetSelectionCount();
 
-        // Determine new state based on current selection and gallery browse mode
-        if (m_contextMenuState == ContextMenuState::GalleryBrowse) {
-            // Stay in gallery browse mode - it's explicitly entered/exited
-            if (m_contextDependentWheel) {
-                m_contextDependentWheel->SetVisible(true);
-            }
-        } else {
-            // Auto-transition between Hidden and SelectionMode based on selection
-            ContextMenuState newState = (count > 0)
-                ? ContextMenuState::SelectionMode
-                : ContextMenuState::Hidden;
+        // Auto-transition between Hidden and SelectionMode based on selection
+        ContextMenuState newState = (count > 0)
+            ? ContextMenuState::SelectionMode
+            : ContextMenuState::Hidden;
 
-            if (newState != m_contextMenuState) {
-                SetContextMenuState(newState);
-            }
+        if (newState != m_contextMenuState) {
+            SetContextMenuState(newState);
+        }
 
-            // Wheel is always visible now (Hidden state shows just the close orb)
-            if (m_contextDependentWheel) {
-                m_contextDependentWheel->SetVisible(true);
-            }
+        // Wheel is always visible
+        if (m_contextDependentWheel) {
+            m_contextDependentWheel->SetVisible(true);
+        }
 
-            // Always refresh the save button when in selection mode to reflect
-            // whether the current selection is in the gallery
-            if (m_contextMenuState == ContextMenuState::SelectionMode) {
-                RefreshSaveToGalleryButton();
-            }
+        // Always refresh the save button when in selection mode
+        if (m_contextMenuState == ContextMenuState::SelectionMode) {
+            RefreshSaveToGalleryButton();
         }
 
         // Tool row is always visible when menu is open
@@ -332,16 +316,9 @@ public:
                     m_contextDependentWheel->SetVisible(true);
                 }
                 break;
-
-            case ContextMenuState::GalleryBrowse:
-                PopulateGalleryBrowseWheel();
-                if (m_contextDependentWheel) {
-                    m_contextDependentWheel->SetVisible(true);
-                }
-                break;
         }
 
-        // Update tool row to reflect state (gallery vs back button)
+        // Update tool row
         PopulateToolRow();
 
         spdlog::info("SelectionMenu::SetContextMenuState - transitioned to state {}",
@@ -351,17 +328,11 @@ public:
     // Update gallery button visibility in tool row
     void UpdateGalleryButtonVisibility()
     {
-        // Gallery button should only be visible if there are gallery items
-        // and we're not already in gallery browse mode
         auto* gallery = Gallery::GalleryManager::GetSingleton();
-        bool showGalleryButton = !gallery->IsEmpty() && m_contextMenuState != ContextMenuState::GalleryBrowse;
-        bool showBackButton = m_contextMenuState == ContextMenuState::GalleryBrowse;
+        bool showGalleryButton = !gallery->IsEmpty();
 
         if (m_galleryButton) {
             m_galleryButton->SetVisible(showGalleryButton);
-        }
-        if (m_backButton) {
-            m_backButton->SetVisible(showBackButton);
         }
     }
 
@@ -376,105 +347,161 @@ public:
         m_selectionActionCallback = callback;
     }
 
-    // IFrameUpdateListener interface
-    void OnFrameUpdate(float deltaTime) override
-    {
-        if (!IsMenuOpen()) {
-            return;
-        }
-
-        // Get menu world position for viewport check
-        RE::NiPoint3 menuPos = GetMenuWorldPosition();
-
-        // Update viewport manager and check if state changed
-        if (m_viewportManager.Update(menuPos)) {
-            // State changed - update visibility
-            SetViewportExpandedState(m_viewportManager.IsExpanded());
-        }
-    }
-
 private:
     SelectionMenu() = default;
     ~SelectionMenu() = default;
     SelectionMenu(const SelectionMenu&) = delete;
     SelectionMenu& operator=(const SelectionMenu&) = delete;
 
-    // Get the menu's current world position for viewport calculations
-    RE::NiPoint3 GetMenuWorldPosition() const
+    // B button press/release handler for quick-select behavior
+    bool OnBButtonPressed(bool isLeft, bool isReleased)
     {
-        if (!m_root) {
-            return RE::NiPoint3{0, 0, 0};
+        spdlog::info("SelectionMenu::OnBButtonPressed - isLeft: {}, isReleased: {}, inEditMode: {}",
+            isLeft, isReleased, EditModeManager::GetSingleton()->IsInEditMode());
+
+        // Only handle in edit mode
+        if (!EditModeManager::GetSingleton()->IsInEditMode()) {
+            spdlog::info("SelectionMenu::OnBButtonPressed - Not in edit mode, ignoring");
+            return false;
         }
 
-        // Use 3DUI's actual world position calculation
-        // ProjectileDriver::GetWorldPosition() for root drivers returns anchor + localPosition
-        // without applying rotation, so we must match that here
-        float x, y, z;
-        m_root->GetWorldPosition(x, y, z);
-        return RE::NiPoint3{x, y, z};
-    }
-
-    // Set the menu to expanded (full) or collapsed (orb only) state
-    void SetViewportExpandedState(bool expanded)
-    {
-        if (!m_root) return;
-
-        if (expanded) {
-            // Show full menu, hide collapsed orb
-            if (m_contextDependentWheel) {
-                // Wheel is always visible (Hidden state shows just the close orb)
-                m_contextDependentWheel->SetVisible(true);
-            }
-            if (m_toolRow) {
-                m_toolRow->SetVisible(true);
-            }
-            if (m_selectionCountText) {
-                m_selectionCountText->SetVisible(
-                    Selection::SelectionState::GetSingleton()->GetSelectionCount() > 0);
-            }
-            if (m_collapsedOrb) {
-                m_collapsedOrb->SetVisible(false);
-            }
-
-            spdlog::info("SelectionMenu: Expanded to full menu");
+        if (!isReleased) {
+            // B button pressed - show menu at hand
+            spdlog::info("SelectionMenu::OnBButtonPressed - Showing menu at hand");
+            ShowAtHand(isLeft);
+            return true;  // Consume input
         } else {
-            // Hide full menu, show collapsed orb
-            if (m_contextDependentWheel) {
-                m_contextDependentWheel->SetVisible(false);
-            }
-            if (m_toolRow) {
-                m_toolRow->SetVisible(false);
-            }
-            if (m_selectionCountText) {
-                m_selectionCountText->SetVisible(false);
-            }
-            if (m_collapsedOrb) {
-                m_collapsedOrb->SetVisible(true);
-            }
+            // B button released - check hover and execute action
+            if (IsMenuOpen()) {
+                // Get currently hovered item using the hand that opened the menu
+                P3DUI::Positionable* hovered = m_api->GetHoveredItem(m_menuOpenedByLeftHand);
 
-            spdlog::info("SelectionMenu: Collapsed to orb only");
+                if (hovered) {
+                    const char* id = hovered->GetID();
+                    if (id) {
+                        spdlog::info("SelectionMenu::OnBButtonPressed - Released while hovering '{}'", id);
+                        ExecuteActionById(id);
+                    }
+                } else {
+                    spdlog::info("SelectionMenu::OnBButtonPressed - Released with no hover, closing menu");
+                }
+
+                // Always hide menu on B release
+                Hide();
+                return true;  // Consume input
+            }
         }
+
+        return false;
     }
 
-    // Position the menu relative to HMD: forward and at hip height
-    // Since VRAnchor is HMD, local position is relative to the headset
-    void PositionMenuAtHMDForward()
+    // Execute an action based on element ID (extracted from HandleEvent logic)
+    void ExecuteActionById(const std::string& id)
+    {
+        // Central orb - do nothing (just closes menu)
+        if (id == "close_handle") {
+            spdlog::info("SelectionMenu: Orb selected - closing menu only");
+            return;
+        }
+
+        // === Context Dependent Menu Actions (SelectionMode) ===
+        if (id == "action_snap") {
+            spdlog::info("SelectionMenu: Snap to Ground action selected");
+            Actions::SnapToGroundHandler::GetSingleton()->SnapSelection();
+            return;
+        }
+        if (id == "action_delete") {
+            spdlog::info("SelectionMenu: Delete action selected");
+            Actions::DeleteHandler::GetSingleton()->DeleteSelection();
+            return;
+        }
+        if (id == "action_copy") {
+            spdlog::info("SelectionMenu: Copy action selected");
+            Actions::CopyHandler::GetSingleton()->CopySelection();
+            return;
+        }
+        if (id == "action_reset_rotation") {
+            spdlog::info("SelectionMenu: Reset Rotation action selected");
+            Actions::ResetRotationHandler::GetSingleton()->ResetSelection();
+            return;
+        }
+
+        // === Gallery Actions (SelectionMode) ===
+        if (id == "action_save_to_gallery") {
+            spdlog::info("SelectionMenu: Save to Gallery action selected");
+            auto* selState = Selection::SelectionState::GetSingleton();
+            auto* selected = selState->GetFirstSelected();
+            if (selected) {
+                auto* gallery = Gallery::GalleryManager::GetSingleton();
+                gallery->AddObject(selected);
+            }
+            return;
+        }
+        if (id == "action_remove_from_gallery") {
+            spdlog::info("SelectionMenu: Remove from Gallery action selected");
+            auto* selState = Selection::SelectionState::GetSingleton();
+            auto* selected = selState->GetFirstSelected();
+            if (selected) {
+                auto* gallery = Gallery::GalleryManager::GetSingleton();
+                std::string meshPath = gallery->GetMeshPath(selected);
+                gallery->RemoveObject(meshPath);
+            }
+            return;
+        }
+
+        // === Tool Row Actions ===
+        if (id == "tool_close") {
+            spdlog::info("SelectionMenu: Close tool selected - exiting edit mode");
+            EditModeManager::GetSingleton()->Exit();
+            return;
+        }
+        if (id == "tool_gallery") {
+            spdlog::info("SelectionMenu: Gallery tool selected - opening GalleryMenu");
+            GalleryMenu::GetSingleton()->Show();
+            return;
+        }
+        if (id == "tool_undo") {
+            spdlog::info("SelectionMenu: Undo tool selected");
+            Actions::UndoRedoController::GetSingleton()->PerformUndo();
+            return;
+        }
+        if (id == "tool_redo") {
+            spdlog::info("SelectionMenu: Redo tool selected");
+            Actions::UndoRedoController::GetSingleton()->PerformRedo();
+            return;
+        }
+        if (id == "tool_group_move") {
+            bool newState = !Grab::RemoteGrabController::IsGroupMoveEnabled();
+            Grab::RemoteGrabController::SetGroupMoveEnabled(newState);
+            spdlog::info("SelectionMenu: Group Move toggled to {}", newState ? "ON" : "OFF");
+            return;
+        }
+
+        spdlog::info("SelectionMenu: Unknown element '{}' selected, ignoring", id);
+    }
+
+    // Position the menu at the specified hand's world position
+    void PositionMenuAtHand(bool isLeftHand)
     {
         if (!m_root) return;
 
-        // Position is relative to HMD since we use VRAnchorType::HMD
-        // X = left/right, Y = forward/back, Z = up/down
-        constexpr float kForwardDistance = 20.0f;   // Forward from HMD (closer to player)
-        constexpr float kHipHeightOffset = -45.0f;  // Below HMD (hip height)
+        auto* hand = isLeftHand ? VRNodes::GetLeftHand() : VRNodes::GetRightHand();
+        if (!hand) {
+            spdlog::warn("SelectionMenu::PositionMenuAtHand - Could not get {} hand node",
+                isLeftHand ? "left" : "right");
+            return;
+        }
 
-        m_root->SetLocalPosition(0.0f, kForwardDistance, kHipHeightOffset);
+        RE::NiPoint3 handPos = hand->world.translate;
 
-        spdlog::info("SelectionMenu::PositionMenuAtHMDForward - Position set to (0, {:.1f}, {:.1f}) relative to HMD",
-            kForwardDistance, kHipHeightOffset);
+        // Set world position directly (VRAnchor is None)
+        m_root->SetLocalPosition(handPos.x, handPos.y, handPos.z);
+
+        spdlog::info("SelectionMenu::PositionMenuAtHand - Position set to ({:.1f}, {:.1f}, {:.1f})",
+            handPos.x, handPos.y, handPos.z);
     }
 
     // Update the selection count text based on number of selected items
-    // Priority: 1) DisplayName, 2) Mesh file name, 3) "1 Item Selected"
     void UpdateSelectionCountText(size_t count)
     {
         if (!m_selectionCountText) return;
@@ -483,21 +510,16 @@ private:
             m_selectionCountText->SetText(L"");
             m_selectionCountText->SetVisible(false);
         } else if (count == 1) {
-            // Single selection: try DisplayName first, then mesh file name, then fallback
-            std::wstring displayText = L"1 Item Selected";  // Fallback
+            std::wstring displayText = L"1 Item Selected";
 
             auto* selectionState = Selection::SelectionState::GetSingleton();
             RE::TESObjectREFR* selected = selectionState->GetFirstSelected();
 
             if (selected) {
-                // Priority 1: Try to get display name (e.g., "Iron Sword", "Wooden Barrel")
                 const char* displayName = SelectionMenuHelpers::GetDisplayNameFromRef(selected);
                 if (displayName && displayName[0] != '\0') {
-                    // Convert to wide string
                     displayText = std::wstring(displayName, displayName + strlen(displayName));
-                }
-                // Priority 2: Fall back to mesh file name
-                else {
+                } else {
                     const char* meshPath = SelectionMenuHelpers::GetMeshPathFromRef(selected);
                     if (meshPath && meshPath[0] != '\0') {
                         std::wstring fileName = SelectionMenuHelpers::ExtractFileNameFromPath(meshPath);
@@ -511,7 +533,6 @@ private:
             m_selectionCountText->SetText(displayText.c_str());
             m_selectionCountText->SetVisible(true);
         } else {
-            // Multi-selection: show count
             wchar_t buffer[64];
             swprintf_s(buffer, 64, L"%zu Items Selected", count);
             m_selectionCountText->SetText(buffer);
@@ -525,190 +546,29 @@ private:
         return GetSingleton()->HandleEvent(event);
     }
 
-    // Instance event handler
+    // Instance event handler (for direct click events, though quick-select uses B release)
     bool HandleEvent(const P3DUI::Event* event)
     {
         if (!event || !event->sourceID) return false;
 
         std::string id(event->sourceID);
 
-        // Handle activation events
-        if (event->type == P3DUI::EventType::Activate) {
-            // Close handle - close menu (exits edit mode)
-            // All anchor orbs (close_handle, gallery_anchor, collapsed_orb) have the same behavior
-            if (id == "close_handle" || id == "gallery_anchor" || id == "collapsed_orb") {
-                spdlog::info("SelectionMenu: Anchor orb '{}' activated - closing menu", id);
-                Close();
+        // Handle activation events (direct trigger click)
+        if (event->type == P3DUI::EventType::ActivateDown) {
+            // For quick-select menu, most actions are handled on B release
+            // But we still handle direct clicks for compatibility
+
+            // Central orb - just close menu (don't exit edit mode)
+            if (id == "close_handle") {
+                spdlog::info("SelectionMenu: Orb clicked - closing menu");
+                Hide();
                 return true;
             }
 
-            // === Context Dependent Menu Actions (SelectionMode) ===
-            if (id == "action_snap") {
-                spdlog::info("SelectionMenu: Snap to Ground action selected");
-                Actions::SnapToGroundHandler::GetSingleton()->SnapSelection();
-                return true;
-            }
-            if (id == "action_delete") {
-                spdlog::info("SelectionMenu: Delete action selected");
-                Actions::DeleteHandler::GetSingleton()->DeleteSelection();
-                UpdateSelectionMenuVisibility();  // Selection changed
-                return true;
-            }
-            if (id == "action_copy") {
-                spdlog::info("SelectionMenu: Copy action selected");
-                Actions::CopyHandler::GetSingleton()->CopySelection();
-                UpdateSelectionMenuVisibility();  // Selection changed to new copies
-                return true;
-            }
-            if (id == "action_reset_rotation") {
-                spdlog::info("SelectionMenu: Reset Rotation action selected");
-                Actions::ResetRotationHandler::GetSingleton()->ResetSelection();
-                return true;
-            }
-
-            // === Gallery Actions (SelectionMode) ===
-            if (id == "action_save_to_gallery") {
-                spdlog::info("SelectionMenu: Save to Gallery action selected");
-                auto* selState = Selection::SelectionState::GetSingleton();
-                auto* selected = selState->GetFirstSelected();
-                if (selected) {
-                    auto* gallery = Gallery::GalleryManager::GetSingleton();
-                    gallery->AddObject(selected);
-                    RefreshSaveToGalleryButton();  // Switch to "remove" icon
-                    UpdateGalleryButtonVisibility();  // Show gallery button if first item
-
-                    // Log all gallery items after save
-                    const auto& items = gallery->GetObjects();
-                    spdlog::info("=== Gallery Contents ({} items) ===", items.size());
-                    for (size_t i = 0; i < items.size(); i++) {
-                        const auto& item = items[i];
-                        spdlog::info("  [{}] '{}' mesh='{}' scale={:.3f}",
-                            i, item.displayName, item.meshPath, item.targetScale);
-                    }
-                    spdlog::info("=== End Gallery Contents ===");
-                }
-                return true;
-            }
-            if (id == "action_remove_from_gallery") {
-                spdlog::info("SelectionMenu: Remove from Gallery action selected");
-                auto* selState = Selection::SelectionState::GetSingleton();
-                auto* selected = selState->GetFirstSelected();
-                if (selected) {
-                    auto* gallery = Gallery::GalleryManager::GetSingleton();
-                    std::string meshPath = gallery->GetMeshPath(selected);
-                    gallery->RemoveObject(meshPath);
-                    RefreshSaveToGalleryButton();  // Switch to "save" icon
-                    UpdateGalleryButtonVisibility();  // Hide gallery button if empty
-                }
-                return true;
-            }
-
-            // === Gallery Browse Actions ===
-            // Gallery item click - place object and auto-select
-            if (id.rfind("gallery_item_", 0) == 0) {  // starts_with for C++17
-                std::string indexStr = id.substr(13);  // after "gallery_item_"
-                try {
-                    size_t index = std::stoul(indexStr);
-                    auto* gallery = Gallery::GalleryManager::GetSingleton();
-                    const auto& items = gallery->GetObjects();
-                    if (index < items.size()) {
-                        spdlog::info("SelectionMenu: Gallery item {} clicked - placing '{}'",
-                            index, items[index].displayName);
-                        auto* placed = gallery->PlaceObject(items[index]);
-                        if (placed) {
-                            // Record undo action for gallery placement
-                            // Using CopyAction since the undo/redo semantics are identical:
-                            // Undo = disable (hide) the placed object
-                            // Redo = enable (show) it again
-                            Util::ActionId actionId = Util::UUID::Generate();
-
-                            // Build transform from placed object
-                            RE::NiTransform transform;
-                            if (auto* node = placed->Get3D()) {
-                                transform = node->world;
-                            } else {
-                                transform.translate = placed->GetPosition();
-                                transform.scale = 1.0f;
-                            }
-
-                            // Get base form ID for persistence tracking
-                            RE::FormID baseFormId = 0;
-                            if (auto* baseObj = placed->GetBaseObject()) {
-                                baseFormId = baseObj->GetFormID();
-                            }
-
-                            // Register with ChangedObjectRegistry for persistence
-                            Persistence::ChangedObjectRegistry::GetSingleton()->RegisterCreatedObject(
-                                placed, baseFormId, transform, actionId);
-
-                            // Record CopyAction for undo support
-                            // originalFormId is 0 since this is from gallery, not a copy of existing ref
-                            Actions::SingleCopy copy;
-                            copy.originalFormId = 0;
-                            copy.createdFormId = placed->GetFormID();
-                            copy.transform = transform;
-
-                            std::vector<Actions::SingleCopy> copies;
-                            copies.push_back(copy);
-                            Actions::CopyAction action(std::move(copies));
-                            action.actionId = actionId;
-                            Actions::ActionHistoryRepository::GetSingleton()->Add(std::move(action));
-
-                            spdlog::info("SelectionMenu: Recorded gallery placement action for {:08X}",
-                                placed->GetFormID());
-                        }
-                        // Gallery stays open - no state change
-                    }
-                } catch (const std::exception& e) {
-                    spdlog::error("SelectionMenu: Failed to parse gallery item index: {}", e.what());
-                }
-                return true;
-            }
-
-            // === Tool Row Actions ===
-            if (id == "tool_gallery") {
-                spdlog::info("SelectionMenu: Gallery tool selected - opening gallery");
-
-                // Log all gallery items when opening
-                auto* gallery = Gallery::GalleryManager::GetSingleton();
-                const auto& items = gallery->GetObjects();
-                spdlog::info("=== Opening Gallery ({} items) ===", items.size());
-                for (size_t i = 0; i < items.size(); i++) {
-                    const auto& item = items[i];
-                    spdlog::info("  [{}] '{}' mesh='{}' scale={:.3f}",
-                        i, item.displayName, item.meshPath, item.targetScale);
-                }
-                spdlog::info("=== End Gallery Contents ===");
-
-                SetContextMenuState(ContextMenuState::GalleryBrowse);
-                return true;
-            }
-            if (id == "tool_back") {
-                spdlog::info("SelectionMenu: Back tool selected - closing gallery");
-                auto* selState = Selection::SelectionState::GetSingleton();
-                SetContextMenuState(selState->GetSelectionCount() > 0
-                    ? ContextMenuState::SelectionMode
-                    : ContextMenuState::Hidden);
-                return true;
-            }
-            if (id == "tool_undo") {
-                spdlog::info("SelectionMenu: Undo tool selected");
-                Actions::UndoRedoController::GetSingleton()->PerformUndo();
-                return true;
-            }
-            if (id == "tool_redo") {
-                spdlog::info("SelectionMenu: Redo tool selected");
-                Actions::UndoRedoController::GetSingleton()->PerformRedo();
-                return true;
-            }
-            if (id == "tool_group_move") {
-                bool newState = !Grab::RemoteGrabController::IsGroupMoveEnabled();
-                Grab::RemoteGrabController::SetGroupMoveEnabled(newState);
-                spdlog::info("SelectionMenu: Group Move toggled to {}", newState ? "ON" : "OFF");
-                // Refresh tool row to update button appearance
-                PopulateToolRow();
-                return true;
-            }
+            // Execute the action and close menu
+            ExecuteActionById(id);
+            Hide();
+            return true;
         }
 
         return false;
@@ -722,14 +582,13 @@ private:
     }
 
     // Populate the context dependent scroll wheel for hidden mode (no selection)
-    // Shows: just a close handle orb in the center
     void PopulateHiddenModeWheel()
     {
         if (!m_contextDependentWheel || !m_api) return;
 
         m_contextDependentWheel->Clear();
 
-        // Close handle (anchor) - central orb that closes the menu
+        // Close handle (anchor) - central orb
         P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("close_handle");
         closeConfig.modelPath = "meshes\\3DUI\\orb.nif";
         closeConfig.scale = 0.3f;
@@ -745,7 +604,6 @@ private:
     }
 
     // Populate the context dependent scroll wheel for selection mode
-    // Shows: close handle, snap, copy, delete, save/remove gallery
     void PopulateSelectionModeWheel()
     {
         if (!m_contextDependentWheel || !m_api) return;
@@ -812,8 +670,7 @@ private:
             m_contextDependentWheel->AddChild(resetRotButton);
         }
 
-        // Save to Gallery / Remove from Gallery button
-        // Only shown for single selection (multi-select doesn't support gallery save)
+        // Save to Gallery / Remove from Gallery button (single selection only)
         auto* selectionState = Selection::SelectionState::GetSingleton();
         size_t selectionCount = selectionState->GetSelectionCount();
 
@@ -839,93 +696,44 @@ private:
             m_saveToGalleryButton = nullptr;
         }
 
-        spdlog::info("SelectionMenu::PopulateSelectionModeWheel - Added {} action buttons + close handle (selectionCount: {})",
-            selectionCount == 1 ? 6 : 5, selectionCount);
+        spdlog::info("SelectionMenu::PopulateSelectionModeWheel - Added {} action buttons + close handle",
+            selectionCount == 1 ? 6 : 5);
     }
 
-    // Populate the context dependent scroll wheel for gallery browse mode
-    // Shows: orb anchor + all gallery items as mesh previews (auto-scaled)
-    void PopulateGalleryBrowseWheel()
-    {
-        if (!m_contextDependentWheel || !m_api) return;
-
-        m_contextDependentWheel->Clear();
-
-        // Orb anchor handle (same as selection mode) - for grabbing/closing
-        P3DUI::ElementConfig orbConfig = P3DUI::ElementConfig::Default("gallery_anchor");
-        orbConfig.modelPath = "meshes\\3DUI\\orb.nif";
-        orbConfig.scale = 0.3f;
-        orbConfig.facingMode = P3DUI::FacingMode::None;
-        orbConfig.isAnchorHandle = true;
-
-        auto* orbHandle = m_api->CreateElement(orbConfig);
-        if (orbHandle) {
-            m_contextDependentWheel->AddChild(orbHandle);
-        }
-
-        // Add all gallery items as mesh previews with auto-calculated scale
-        // Items are sorted: grouped by plugin, newest first within groups, groups ordered by newest item
-        auto* gallery = Gallery::GalleryManager::GetSingleton();
-        const auto items = gallery->GetSortedObjects();
-
-        for (size_t i = 0; i < items.size(); i++) {
-            const auto& item = items[i];
-
-            // Create element with mesh preview
-            std::string elementId = "gallery_item_" + std::to_string(i);
-            P3DUI::ElementConfig itemConfig = P3DUI::ElementConfig::Default(elementId.c_str());
-
-            // Use the stored mesh path for 3D preview
-            if (!item.meshPath.empty()) {
-                itemConfig.modelPath = item.meshPath.c_str();
-            } else {
-                // Fallback to a default mesh if no mesh path
-                itemConfig.modelPath = "meshes\\3DUI\\orb.nif";
-            }
-
-            // Convert display name to wide string for tooltip
-            std::wstring tooltip(item.displayName.begin(), item.displayName.end());
-            itemConfig.tooltip = tooltip.c_str();
-            itemConfig.scale = item.targetScale;  // Auto-calculated scale based on bounding box
-            itemConfig.facingMode = P3DUI::FacingMode::None;
-
-            auto* itemElement = m_api->CreateElement(itemConfig);
-            if (itemElement) {
-                m_contextDependentWheel->AddChild(itemElement);
-            }
-        }
-
-        spdlog::info("SelectionMenu::PopulateGalleryBrowseWheel - Added {} gallery items + orb anchor",
-            items.size());
-    }
-
-    // Refresh the save/remove gallery button without repopulating entire wheel
+    // Refresh the save/remove gallery button
     void RefreshSaveToGalleryButton()
     {
         if (m_contextMenuState != ContextMenuState::SelectionMode) return;
-
-        // Re-populate the entire wheel to update the button
-        // (simpler than trying to swap individual elements)
         PopulateSelectionModeWheel();
     }
 
     // Populate the tool row with utility buttons
-    // Layout: [Gallery OR Back] [Undo] [Redo]
+    // Layout: [Close] [Gallery] [Undo] [Redo] [GroupMove]
     void PopulateToolRow()
     {
         if (!m_toolRow || !m_api) return;
 
         m_toolRow->Clear();
         m_galleryButton = nullptr;
-        m_backButton = nullptr;
         m_groupMoveButton = nullptr;
 
+        // Close button - exits edit mode
+        P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("tool_close");
+        closeConfig.texturePath = "textures\\VRBuildMode\\close.dds";
+        closeConfig.tooltip = L"Exit Edit Mode";
+        closeConfig.scale = 0.3f;
+        closeConfig.facingMode = P3DUI::FacingMode::None;
+
+        auto* closeButton = m_api->CreateElement(closeConfig);
+        if (closeButton) {
+            m_toolRow->AddChild(closeButton);
+        }
+
         auto* gallery = Gallery::GalleryManager::GetSingleton();
-        bool inGalleryMode = (m_contextMenuState == ContextMenuState::GalleryBrowse);
         bool hasGalleryItems = !gallery->IsEmpty();
 
-        // Gallery button - opens gallery browse mode (only shown when not in gallery mode and has items)
-        if (!inGalleryMode && hasGalleryItems) {
+        // Gallery button - opens standalone GalleryMenu (only shown when gallery has items)
+        if (hasGalleryItems) {
             P3DUI::ElementConfig galleryConfig = P3DUI::ElementConfig::Default("tool_gallery");
             galleryConfig.texturePath = "textures\\VRBuildMode\\gallery.dds";
             galleryConfig.tooltip = L"Open Gallery";
@@ -935,20 +743,6 @@ private:
             m_galleryButton = m_api->CreateElement(galleryConfig);
             if (m_galleryButton) {
                 m_toolRow->AddChild(m_galleryButton);
-            }
-        }
-
-        // Back button - closes gallery browse mode (only shown when in gallery mode)
-        if (inGalleryMode) {
-            P3DUI::ElementConfig backConfig = P3DUI::ElementConfig::Default("tool_back");
-            backConfig.texturePath = "textures\\VRBuildMode\\back.dds";
-            backConfig.tooltip = L"Back";
-            backConfig.scale = 0.3f;
-            backConfig.facingMode = P3DUI::FacingMode::None;
-
-            m_backButton = m_api->CreateElement(backConfig);
-            if (m_backButton) {
-                m_toolRow->AddChild(m_backButton);
             }
         }
 
@@ -976,7 +770,7 @@ private:
             m_toolRow->AddChild(redoButton);
         }
 
-        // Group Move toggle button - shows highlighted when enabled
+        // Group Move toggle button
         bool groupMoveEnabled = Grab::RemoteGrabController::IsGroupMoveEnabled();
         P3DUI::ElementConfig groupMoveConfig = P3DUI::ElementConfig::Default("tool_group_move");
         groupMoveConfig.texturePath = groupMoveEnabled
@@ -991,8 +785,8 @@ private:
             m_toolRow->AddChild(m_groupMoveButton);
         }
 
-        spdlog::info("SelectionMenu::PopulateToolRow - Added {} tool buttons (inGalleryMode: {}, hasGalleryItems: {}, groupMove: {})",
-            (inGalleryMode ? 4 : (hasGalleryItems ? 4 : 3)), inGalleryMode, hasGalleryItems, groupMoveEnabled);
+        spdlog::info("SelectionMenu::PopulateToolRow - Added {} tool buttons",
+            hasGalleryItems ? 5 : 4);
     }
 
     P3DUI::Interface001* m_api = nullptr;
@@ -1002,21 +796,20 @@ private:
     P3DUI::Text* m_selectionCountText = nullptr;
 
     // Gallery-related UI elements
-    P3DUI::Element* m_galleryButton = nullptr;      // "Open Gallery" in tool row
-    P3DUI::Element* m_backButton = nullptr;         // "Back" in tool row (replaces gallery when browsing)
-    P3DUI::Element* m_saveToGalleryButton = nullptr; // "Save to Gallery" / "Remove from Gallery" in context wheel
+    P3DUI::Element* m_galleryButton = nullptr;
+    P3DUI::Element* m_saveToGalleryButton = nullptr;
 
     // Tool row toggle buttons
-    P3DUI::Element* m_groupMoveButton = nullptr;    // "Group Move" toggle in tool row
+    P3DUI::Element* m_groupMoveButton = nullptr;
 
-    // Collapsed mode orb (shown when menu is collapsed due to user not looking at it)
-    P3DUI::Element* m_collapsedOrb = nullptr;
-
-    // Viewport manager for collapsed/expanded state based on HMD direction
-    UI::MenuViewportManager m_viewportManager;
-
-    // Context menu state (UI only - doesn't affect EditMode)
+    // Context menu state
     ContextMenuState m_contextMenuState = ContextMenuState::Hidden;
+
+    // B button callback for quick-select
+    InputManager::CallbackId m_bButtonCallbackId = InputManager::InvalidCallbackId;
+
+    // Track which hand opened the menu (for hover detection on release)
+    bool m_menuOpenedByLeftHand = false;
 
     bool m_initialized = false;
 

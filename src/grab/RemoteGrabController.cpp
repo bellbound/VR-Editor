@@ -771,6 +771,18 @@ void RemoteGrabController::RecordActions()
     RE::NiTransform smoothed = m_smoother.GetCurrent();
     float smoothedAngle = ExtractZRotation(smoothed.rotate);
 
+    // Get accumulated left-hand rotation and translation (same as UpdateAllObjects)
+    RE::NiMatrix3 totalLeftHandRotation = m_rotationTransformer.GetAccumulatedRotation();
+    RE::NiPoint3 totalLeftHandEuler = m_rotationTransformer.GetAccumulatedEulerDelta();
+    RE::NiPoint3 totalLeftHandTranslation = m_translationTransformer.GetAccumulatedTranslation();
+
+    bool hasLeftHandRotation = (std::abs(totalLeftHandEuler.x) > 0.001f ||
+                                std::abs(totalLeftHandEuler.y) > 0.001f ||
+                                std::abs(totalLeftHandEuler.z) > 0.001f);
+    bool hasLeftHandTranslation = (std::abs(totalLeftHandTranslation.x) > 0.1f ||
+                                   std::abs(totalLeftHandTranslation.y) > 0.1f ||
+                                   std::abs(totalLeftHandTranslation.z) > 0.1f);
+
     for (const auto& obj : m_objects) {
         if (!obj.ref || !obj.ref->Get3D()) {
             continue;
@@ -780,6 +792,22 @@ void RemoteGrabController::RecordActions()
         // This preserves the snapped position/rotation that was shown during movement
         ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
             obj, smoothed.translate, smoothedAngle, obj.wasGroundSnapped);
+
+        // Apply accumulated left-hand rotation (same as UpdateAllObjects)
+        if (hasLeftHandRotation) {
+            computed.transform.rotate = PositioningUtil::MultiplyMatrices(
+                totalLeftHandRotation, computed.transform.rotate);
+            computed.eulerAngles.x += totalLeftHandEuler.x;
+            computed.eulerAngles.y += totalLeftHandEuler.y;
+            computed.eulerAngles.z += totalLeftHandEuler.z;
+        }
+
+        // Apply accumulated left-hand translation (same as UpdateAllObjects)
+        if (hasLeftHandTranslation) {
+            computed.transform.translate.x += totalLeftHandTranslation.x;
+            computed.transform.translate.y += totalLeftHandTranslation.y;
+            computed.transform.translate.z += totalLeftHandTranslation.z;
+        }
 
         // Check if there was meaningful movement
         float distSq = Util::RotationMath::DistanceSquared(
@@ -821,6 +849,18 @@ void RemoteGrabController::FinalizePositions()
     RE::NiTransform smoothed = m_smoother.GetCurrent();
     float smoothedAngle = ExtractZRotation(smoothed.rotate);
 
+    // Get accumulated left-hand rotation and translation (same as UpdateAllObjects)
+    RE::NiMatrix3 totalLeftHandRotation = m_rotationTransformer.GetAccumulatedRotation();
+    RE::NiPoint3 totalLeftHandEuler = m_rotationTransformer.GetAccumulatedEulerDelta();
+    RE::NiPoint3 totalLeftHandTranslation = m_translationTransformer.GetAccumulatedTranslation();
+
+    bool hasLeftHandRotation = (std::abs(totalLeftHandEuler.x) > 0.001f ||
+                                std::abs(totalLeftHandEuler.y) > 0.001f ||
+                                std::abs(totalLeftHandEuler.z) > 0.001f);
+    bool hasLeftHandTranslation = (std::abs(totalLeftHandTranslation.x) > 0.1f ||
+                                   std::abs(totalLeftHandTranslation.y) > 0.1f ||
+                                   std::abs(totalLeftHandTranslation.z) > 0.1f);
+
     auto* deferredManager = DeferredCollisionUpdateManager::GetSingleton();
 
     for (const auto& obj : m_objects) {
@@ -833,13 +873,29 @@ void RemoteGrabController::FinalizePositions()
         ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
             obj, smoothed.translate, smoothedAngle, obj.wasGroundSnapped);
 
+        // Apply accumulated left-hand rotation (same as UpdateAllObjects)
+        if (hasLeftHandRotation) {
+            computed.transform.rotate = PositioningUtil::MultiplyMatrices(
+                totalLeftHandRotation, computed.transform.rotate);
+            computed.eulerAngles.x += totalLeftHandEuler.x;
+            computed.eulerAngles.y += totalLeftHandEuler.y;
+            computed.eulerAngles.z += totalLeftHandEuler.z;
+        }
+
+        // Apply accumulated left-hand translation (same as UpdateAllObjects)
+        if (hasLeftHandTranslation) {
+            computed.transform.translate.x += totalLeftHandTranslation.x;
+            computed.transform.translate.y += totalLeftHandTranslation.y;
+            computed.transform.translate.z += totalLeftHandTranslation.z;
+        }
+
         // Sync game data with final position and angles
         obj.ref->SetPosition(computed.transform.translate);
         obj.ref->SetAngle(computed.eulerAngles);
         obj.ref->Update3DPosition(true);
 
-        spdlog::info("RemoteGrabController: Finalized {:08X} with lossless Euler (deltaZ={:.3f}, groundSnapped={})",
-            obj.formId, smoothedAngle, obj.wasGroundSnapped);
+        spdlog::info("RemoteGrabController: Finalized {:08X} with lossless Euler (deltaZ={:.3f}, groundSnapped={}, leftHandRot={}, leftHandTrans={})",
+            obj.formId, smoothedAngle, obj.wasGroundSnapped, hasLeftHandRotation, hasLeftHandTranslation);
 
         // Check if player is standing on this object - if so, defer the collision update
         if (deferredManager->RegisterForDeferredUpdate(obj.ref, computed.transform)) {

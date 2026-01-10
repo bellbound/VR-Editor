@@ -11,7 +11,7 @@ namespace Persistence {
 //
 // Purpose:
 // - Called during save game to persist transform changes to INI files
-// - Groups entries by location into separate INI files
+// - Groups entries by cell into separate INI files
 // - Merges with existing INI entries (updating duplicates)
 //
 // Session File Strategy:
@@ -29,9 +29,9 @@ namespace Persistence {
 //   BEFORE BOS loads (use SKSEMessagingInterface kDataLoaded or earlier)
 //
 // File Layout:
-// - Data/VREditor_{LocationName}_SWAP.ini          - Swap files read by BOS
-// - Data/VREditor/VREditor_{LocationName}_SWAP_session.ini  - Session files we write to
-// - Data/VREditor/VREditor_{CellName}_AddedObjects.ini      - Added object files
+// - Data/VREditor_{CellId}_SWAP.ini                - Swap files read by BOS
+// - Data/VREditor/VREditor_{CellId}_SWAP_session.ini        - Session files we write to
+// - Data/VREditor/VREditor_{CellId}_AddedObjects.ini        - Added object files
 // - Format: [Transforms] section with absolute position/rotation
 class BaseObjectSwapperExporter {
 public:
@@ -66,9 +66,10 @@ private:
     BaseObjectSwapperExporter(const BaseObjectSwapperExporter&) = delete;
     BaseObjectSwapperExporter& operator=(const BaseObjectSwapperExporter&) = delete;
 
-    // Group entries by location name
-    std::unordered_map<std::string, std::vector<BOSTransformEntry>>
-    GroupEntriesByLocation(const std::vector<std::pair<std::string, const ChangedObjectRuntimeData*>>& entries);
+    // Group entries by cell FormKey
+    // Returns map of cellFormKey -> (cellEditorId, entries)
+    std::unordered_map<std::string, std::pair<std::string, std::vector<BOSTransformEntry>>>
+    GroupEntriesByCell(const std::vector<std::pair<std::string, const ChangedObjectRuntimeData*>>& entries);
 };
 
 } // namespace Persistence
