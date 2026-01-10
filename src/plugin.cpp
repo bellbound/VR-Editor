@@ -20,6 +20,7 @@
 #include "persistence/SaveGameDataManager.h"
 #include "persistence/AddedObjectsSpawner.h"
 #include "persistence/FormKeyUtil.h"
+#include "persistence/BaseObjectSwapperParser.h"
 
 // =============================================================================
 // Cell Event Sink - handles cell attach/detach events
@@ -131,6 +132,11 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 	switch (a_msg->type) {
 	case SKSE::MessagingInterface::kPostLoad:
 		spdlog::info("PostLoad");
+
+		// Apply any pending session files BEFORE BOS loads its INI files
+		// BOS locks _SWAP.ini files when reading them, so we use _session.ini files
+		// during gameplay and copy them to _SWAP.ini here before BOS reads them
+		Persistence::BaseObjectSwapperParser::GetSingleton()->ApplyPendingSessionFiles();
 		break;
 
 	case SKSE::MessagingInterface::kPostPostLoad:

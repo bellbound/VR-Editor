@@ -14,13 +14,24 @@ namespace Persistence {
 // - Groups entries by location into separate INI files
 // - Merges with existing INI entries (updating duplicates)
 //
+// Session File Strategy:
+// BOS locks _SWAP.ini files when loading them on game start, preventing us from
+// writing to them during gameplay. To work around this:
+// - We write to *_SWAP_session.ini files in Data/VREditor/ (which BOS doesn't know about)
+// - On game start, BEFORE BOS loads, ApplyPendingSessionFiles() copies
+//   session file contents to the corresponding _SWAP.ini files in Data/
+// - This allows our changes to persist even when BOS has files locked
+//
 // Integration:
 // - SaveGameDataManager::OnSave() calls ExportPendingChanges()
 // - ChangedObjectRegistry tracks which objects have pending changes
+// - Plugin initialization must call BaseObjectSwapperParser::ApplyPendingSessionFiles()
+//   BEFORE BOS loads (use SKSEMessagingInterface kDataLoaded or earlier)
 //
-// File Format:
-// - One INI file per location: VREditor_{LocationName}_SWAP.ini
-// - Files placed in Data folder for BOS to read
+// File Layout:
+// - Data/VREditor_{LocationName}_SWAP.ini          - Swap files read by BOS
+// - Data/VREditor/VREditor_{LocationName}_SWAP_session.ini  - Session files we write to
+// - Data/VREditor/VREditor_{CellName}_AddedObjects.ini      - Added object files
 // - Format: [Transforms] section with absolute position/rotation
 class BaseObjectSwapperExporter {
 public:

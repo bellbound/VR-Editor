@@ -29,6 +29,8 @@ set(sources ${sources}
     src/grab/GroupMoveResolver.cpp
     src/grab/ThumbstickAccelerationHelper.cpp
     src/grab/RemoteGrabTransformCalculator.cpp
+    src/grab/HandRotationTransformer.cpp
+    src/grab/HandTranslationTransformer.cpp
     src/interfaces/higgsinterface001.cpp
     src/interfaces/ThreeDUIInterface001.cpp
     src/persistence/FormKeyUtil.cpp
@@ -39,6 +41,7 @@ set(sources ${sources}
     src/persistence/AddedObjectsParser.cpp
     src/persistence/AddedObjectsSpawner.cpp
     src/persistence/AddedObjectsExporter.cpp
+    src/persistence/SpriggitExporter.cpp
     src/gallery/GalleryManager.cpp
     external/PapyrusVRTypes.cpp
 )

@@ -34,8 +34,9 @@ void SelectionState::Initialize()
             newFormIds.push_back(info.formId);
         }
 
-        // Only record if there's an actual change
-        if (oldFormIds != newFormIds) {
+        // Only record selection changes when going from multi-select (>1) to single/none (<=1)
+        // Single selections and additions to selection are not user-visible undo actions
+        if (oldFormIds != newFormIds && oldFormIds.size() > 1 && newFormIds.size() <= 1) {
             Actions::ActionHistoryRepository::GetSingleton()->AddSelection(oldFormIds, newFormIds);
         }
 

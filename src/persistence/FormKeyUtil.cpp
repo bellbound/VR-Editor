@@ -92,6 +92,14 @@ RE::FormID FormKeyUtil::ResolveToRuntimeFormID(std::string_view keyString)
         return 0;
     }
 
+    // Special case: DYNAMIC forms are runtime-created objects
+    // Their FormID in the key IS already the runtime FormID (0xFF range)
+    if (parsed->pluginName == "DYNAMIC") {
+        spdlog::trace("FormKeyUtil: Resolved DYNAMIC form key {} to {:08X}",
+            keyString, parsed->localFormId);
+        return parsed->localFormId;
+    }
+
     // Find the plugin file by name
     auto* dataHandler = RE::TESDataHandler::GetSingleton();
     if (!dataHandler) {

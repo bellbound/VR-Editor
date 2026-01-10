@@ -16,6 +16,7 @@
 #include "../actions/DeleteHandler.h"
 #include "../actions/SnapToGroundHandler.h"
 #include "../actions/CopyHandler.h"
+#include "../actions/ResetRotationHandler.h"
 #include "../actions/ActionHistoryRepository.h"
 #include "../util/VRNodes.h"
 #include "../gallery/GalleryManager.h"
@@ -559,6 +560,11 @@ private:
                 UpdateSelectionMenuVisibility();  // Selection changed to new copies
                 return true;
             }
+            if (id == "action_reset_rotation") {
+                spdlog::info("SelectionMenu: Reset Rotation action selected");
+                Actions::ResetRotationHandler::GetSingleton()->ResetSelection();
+                return true;
+            }
 
             // === Gallery Actions (SelectionMode) ===
             if (id == "action_save_to_gallery") {
@@ -794,29 +800,47 @@ private:
             m_contextDependentWheel->AddChild(deleteButton);
         }
 
-        // Save to Gallery / Remove from Gallery button
-        // Check if current selection is in gallery to determine which to show
-        auto* selectionState = Selection::SelectionState::GetSingleton();
-        auto* selected = selectionState->GetFirstSelected();
-        auto* gallery = Gallery::GalleryManager::GetSingleton();
-        bool isInGallery = selected && gallery->IsInGallery(selected);
+        // Reset Rotation button
+        P3DUI::ElementConfig resetRotConfig = P3DUI::ElementConfig::Default("action_reset_rotation");
+        resetRotConfig.texturePath = "textures\\VRBuildMode\\reset-rotation.dds";
+        resetRotConfig.tooltip = L"Reset Rotation";
+        resetRotConfig.scale = 0.4f;
+        resetRotConfig.facingMode = P3DUI::FacingMode::None;
 
-        P3DUI::ElementConfig galleryActionConfig = P3DUI::ElementConfig::Default(
-            isInGallery ? "action_remove_from_gallery" : "action_save_to_gallery");
-        galleryActionConfig.texturePath = isInGallery
-            ? "textures\\VRBuildMode\\save_highlight.dds"
-            : "textures\\VRBuildMode\\save.dds";
-        galleryActionConfig.tooltip = isInGallery ? L"Remove from Gallery" : L"Save to Gallery";
-        galleryActionConfig.scale = 0.4f;
-        galleryActionConfig.facingMode = P3DUI::FacingMode::None;
-
-        m_saveToGalleryButton = m_api->CreateElement(galleryActionConfig);
-        if (m_saveToGalleryButton) {
-            m_contextDependentWheel->AddChild(m_saveToGalleryButton);
+        auto* resetRotButton = m_api->CreateElement(resetRotConfig);
+        if (resetRotButton) {
+            m_contextDependentWheel->AddChild(resetRotButton);
         }
 
-        spdlog::info("SelectionMenu::PopulateSelectionModeWheel - Added 4 action buttons + close handle (inGallery: {})",
-            isInGallery);
+        // Save to Gallery / Remove from Gallery button
+        // Only shown for single selection (multi-select doesn't support gallery save)
+        auto* selectionState = Selection::SelectionState::GetSingleton();
+        size_t selectionCount = selectionState->GetSelectionCount();
+
+        if (selectionCount == 1) {
+            auto* selected = selectionState->GetFirstSelected();
+            auto* gallery = Gallery::GalleryManager::GetSingleton();
+            bool isInGallery = selected && gallery->IsInGallery(selected);
+
+            P3DUI::ElementConfig galleryActionConfig = P3DUI::ElementConfig::Default(
+                isInGallery ? "action_remove_from_gallery" : "action_save_to_gallery");
+            galleryActionConfig.texturePath = isInGallery
+                ? "textures\\VRBuildMode\\save_highlight.dds"
+                : "textures\\VRBuildMode\\save.dds";
+            galleryActionConfig.tooltip = isInGallery ? L"Remove from Gallery" : L"Save to Gallery";
+            galleryActionConfig.scale = 0.4f;
+            galleryActionConfig.facingMode = P3DUI::FacingMode::None;
+
+            m_saveToGalleryButton = m_api->CreateElement(galleryActionConfig);
+            if (m_saveToGalleryButton) {
+                m_contextDependentWheel->AddChild(m_saveToGalleryButton);
+            }
+        } else {
+            m_saveToGalleryButton = nullptr;
+        }
+
+        spdlog::info("SelectionMenu::PopulateSelectionModeWheel - Added {} action buttons + close handle (selectionCount: {})",
+            selectionCount == 1 ? 6 : 5, selectionCount);
     }
 
     // Populate the context dependent scroll wheel for gallery browse mode
@@ -840,8 +864,9 @@ private:
         }
 
         // Add all gallery items as mesh previews with auto-calculated scale
+        // Items are sorted: grouped by plugin, newest first within groups, groups ordered by newest item
         auto* gallery = Gallery::GalleryManager::GetSingleton();
-        const auto& items = gallery->GetObjects();
+        const auto items = gallery->GetSortedObjects();
 
         for (size_t i = 0; i < items.size(); i++) {
             const auto& item = items[i];

@@ -45,15 +45,18 @@ struct AddedObjectsFileData {
 // - Parse existing INI files to find objects that need to be spawned
 // - Write INI files with new objects created by the mod
 //
-// File Format:
-// - One file per cell: VREditor_{CellIdentifier}_AddedObjects.ini
+// File Location:
+// - All AddedObjects files are stored in Data/VREditor/ subfolder
+// - One file per cell: Data/VREditor/VREditor_{CellIdentifier}_AddedObjects.ini
 // - CellIdentifier is EditorID (preferred) or FormKey
 // - Contains [AddedObjects] section with base form and transform data
 // - Header contains Cell FormKey comment for reliable lookup
 //
 // Difference from BOS (_SWAP.ini):
 // - _SWAP.ini: Repositions EXISTING world references (handled by Base Object Swapper)
+//   Located in Data/ folder for BOS to read
 // - _AddedObjects.ini: SPAWNS NEW objects from base forms (handled by this mod)
+//   Located in Data/VREditor/ folder
 class AddedObjectsParser {
 public:
     static AddedObjectsParser* GetSingleton();
@@ -83,8 +86,10 @@ public:
 
     // ========== Utilities ==========
 
-    // Get the Data folder path
-    std::filesystem::path GetDataFolderPath() const;
+    // Get the VREditor folder path (Data/VREditor/)
+    // This is where AddedObjects files are stored
+    // Creates the folder if it doesn't exist
+    std::filesystem::path GetVREditorFolderPath() const;
 
     // Build INI filename for a cell
     // Uses EditorID if available, otherwise FormKey

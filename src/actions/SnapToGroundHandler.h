@@ -6,14 +6,17 @@
 #include "../selection/DelayedHighlightRefreshManager.h"
 #include "../util/Raycast.h"
 #include "../util/PositioningUtil.h"
+#include "../util/VRNodes.h"
 #include "../log.h"
 #include <vector>
 #include <cmath>
+#include <limits>
 
 namespace Actions {
 
-// SnapToGroundHandler: Snaps selected objects to the ground below them
-// Casts ray downward and places object at hit point
+// SnapToGroundHandler: Snaps selected objects to where the player's hand ray hits
+// Casts ray from hand in forward direction and places object at hit point
+// If ray doesn't hit within 1000 units, objects remain at their default position
 class SnapToGroundHandler
 {
 public:
@@ -23,7 +26,7 @@ public:
         return &instance;
     }
 
-    // Snap all currently selected objects to ground
+    // Snap all currently selected objects to where the hand ray hits
     // Returns true if any objects were snapped
     bool SnapSelection()
     {
@@ -35,11 +38,28 @@ public:
             return false;
         }
 
+        // Get hand position and direction for ray cast
+        RE::NiPoint3 handPos = GetHandPosition();
+        RE::NiPoint3 handForward = GetHandForward();
+
+        // Cast ray from hand in forward direction
+        constexpr float kMaxRayDistance = 1000.0f;
+        RaycastResult result = Raycast::CastRay(handPos, handForward, kMaxRayDistance);
+
+        // If ray doesn't hit within max distance, don't snap - use default positioning
+        if (!result.hit) {
+            spdlog::info("SnapToGroundHandler: No surface hit within {} units, skipping snap", kMaxRayDistance);
+            return false;
+        }
+
+        spdlog::info("SnapToGroundHandler: Hand ray hit at ({:.1f}, {:.1f}, {:.1f}), distance {:.1f}",
+            result.hitPoint.x, result.hitPoint.y, result.hitPoint.z, result.distance);
+
         std::vector<SingleTransform> transforms;
         transforms.reserve(selection.size());
 
-        constexpr float kMaxRayDistance = 500.0f;
-        const RE::NiPoint3 downDirection = {0.0f, 0.0f, -1.0f};
+        // Calculate selection center (for multi-object snapping)
+        RE::NiPoint3 selectionCenter = CalculateSelectionCenter(selection);
 
         for (const auto& info : selection) {
             if (!info.ref || !info.ref->Get3D()) continue;
@@ -48,21 +68,23 @@ public:
             RE::NiPoint3 initialEuler = info.ref->GetAngle();  // Capture from game data
             RE::NiPoint3 objectPos = initialTransform.translate;
 
-            // Cast ray downward from object position
-            RaycastResult result = Raycast::CastRay(objectPos, downDirection, kMaxRayDistance);
+            // Calculate this object's offset from the selection center
+            RE::NiPoint3 offsetFromCenter = {
+                objectPos.x - selectionCenter.x,
+                objectPos.y - selectionCenter.y,
+                objectPos.z - selectionCenter.z
+            };
 
-            if (!result.hit) {
-                spdlog::debug("SnapToGroundHandler: No ground found within {} units for {:08X}",
-                    kMaxRayDistance, info.formId);
-                continue;
-            }
-
-            // Create new transform at hit point
+            // Create new transform at hit point + offset (to maintain relative positions)
             RE::NiTransform newTransform = initialTransform;
-            newTransform.translate = result.hitPoint;
+            newTransform.translate = {
+                result.hitPoint.x + offsetFromCenter.x,
+                result.hitPoint.y + offsetFromCenter.y,
+                result.hitPoint.z + offsetFromCenter.z
+            };
 
             // LOSSLESS EULER PATH: Compute Euler angles directly from surface normal
-            // - Pitch and roll come from the surface normal (how tilted the ground is)
+            // - Pitch and roll come from the surface normal (how tilted the surface is)
             // - Yaw is PRESERVED from the object's original rotation (no Matrix→Euler conversion!)
             // This eliminates the conversion loss that caused rotation snapping/flipping.
             RE::NiPoint3 surfaceNormal = NormalizeVector(result.hitNormal);
@@ -83,8 +105,8 @@ public:
             st.changedEulerAngles = changedEuler;
             transforms.push_back(st);
 
-            spdlog::info("SnapToGroundHandler: Snapped {:08X} to ground at ({:.1f}, {:.1f}, {:.1f})",
-                info.formId, result.hitPoint.x, result.hitPoint.y, result.hitPoint.z);
+            spdlog::info("SnapToGroundHandler: Snapped {:08X} to ({:.1f}, {:.1f}, {:.1f})",
+                info.formId, newTransform.translate.x, newTransform.translate.y, newTransform.translate.z);
         }
 
         if (transforms.empty()) {
@@ -120,6 +142,68 @@ private:
     ~SnapToGroundHandler() = default;
     SnapToGroundHandler(const SnapToGroundHandler&) = delete;
     SnapToGroundHandler& operator=(const SnapToGroundHandler&) = delete;
+
+    // Get the right hand position for ray origin
+    RE::NiPoint3 GetHandPosition() const
+    {
+        RE::NiAVObject* hand = VRNodes::GetRightHand();
+        if (hand) {
+            return hand->world.translate;
+        }
+        return RE::NiPoint3{0, 0, 0};
+    }
+
+    // Get the right hand forward direction for ray direction
+    RE::NiPoint3 GetHandForward() const
+    {
+        RE::NiAVObject* hand = VRNodes::GetRightHand();
+        if (hand) {
+            // The hand's forward direction is the Y axis of the rotation matrix
+            const RE::NiMatrix3& rot = hand->world.rotate;
+            return RE::NiPoint3{
+                rot.entry[0][1],
+                rot.entry[1][1],
+                rot.entry[2][1]
+            };
+        }
+        return RE::NiPoint3{0, 1, 0};
+    }
+
+    // Calculate selection center (z = min, x/y = average) for multi-object snapping
+    RE::NiPoint3 CalculateSelectionCenter(const std::vector<Selection::SelectionInfo>& selection) const
+    {
+        if (selection.empty()) {
+            return RE::NiPoint3{0, 0, 0};
+        }
+
+        float sumX = 0.0f;
+        float sumY = 0.0f;
+        float minZ = (std::numeric_limits<float>::max)();
+        size_t validCount = 0;
+
+        for (const auto& info : selection) {
+            if (!info.ref || !info.ref->Get3D()) continue;
+
+            const RE::NiPoint3& pos = info.ref->Get3D()->world.translate;
+            sumX += pos.x;
+            sumY += pos.y;
+            if (pos.z < minZ) {
+                minZ = pos.z;
+            }
+            validCount++;
+        }
+
+        if (validCount == 0) {
+            return RE::NiPoint3{0, 0, 0};
+        }
+
+        float count = static_cast<float>(validCount);
+        return RE::NiPoint3{
+            sumX / count,  // Average X
+            sumY / count,  // Average Y
+            minZ           // Minimum Z (floor level)
+        };
+    }
 
     // Normalize a vector (return world up if zero)
     RE::NiPoint3 NormalizeVector(const RE::NiPoint3& v)

@@ -20,8 +20,14 @@ class GalleryManager {
 public:
     static GalleryManager* GetSingleton();
 
-    // Get all gallery items
+    // Get all gallery items (unsorted, insertion order)
     const std::vector<GalleryItem>& GetObjects() const { return m_items; }
+
+    // Get gallery items sorted for display:
+    // - Grouped by source plugin
+    // - Within groups: newest first (by timestamp)
+    // - Groups ordered by their newest item's timestamp (newest first)
+    std::vector<GalleryItem> GetSortedObjects() const;
 
     // Get item count
     size_t GetCount() const { return m_items.size(); }
@@ -63,6 +69,9 @@ private:
 
     // Find item index by mesh path, returns -1 if not found
     int FindItemIndexByMesh(const std::string& meshPath) const;
+
+    // Extract plugin name from baseFormKey (e.g., "0x10C0E3~Skyrim.esm" -> "Skyrim.esm")
+    std::string ExtractPluginName(const std::string& baseFormKey) const;
 
     // Extract display name from a base object
     std::string ExtractDisplayName(RE::TESBoundObject* baseObj) const;

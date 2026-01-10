@@ -237,7 +237,7 @@ bool InputManager::OnControllerStateChanged(
 
 	bool p3duiHovering = false;
 	if (auto* p3dui = P3DUI::GetInterface001()) {
-		p3duiHovering = p3dui->IsHovering(isLeft, true);
+		p3duiHovering = p3dui->IsHovering(isLeft, false);
 	}
 
 	// Filter out trigger/grip from processing if 3DUI is being hovered

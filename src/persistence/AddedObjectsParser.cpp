@@ -230,13 +230,13 @@ std::string AddedObjectsParser::ExtractCellFormKeyFromHeader(const std::filesyst
 std::vector<std::filesystem::path> AddedObjectsParser::FindAllAddedObjectsIniFiles() const
 {
     std::vector<std::filesystem::path> files;
-    auto dataPath = GetDataFolderPath();
+    auto vrEditorPath = GetVREditorFolderPath();
 
-    if (!std::filesystem::exists(dataPath)) {
+    if (!std::filesystem::exists(vrEditorPath)) {
         return files;
     }
 
-    for (const auto& entry : std::filesystem::directory_iterator(dataPath)) {
+    for (const auto& entry : std::filesystem::directory_iterator(vrEditorPath)) {
         if (entry.is_regular_file()) {
             auto filename = entry.path().filename().string();
             // Check for VREditor_*_AddedObjects.ini pattern
@@ -397,22 +397,35 @@ bool AddedObjectsParser::WriteIniFile(const std::filesystem::path& filePath,
 
 bool AddedObjectsParser::WriteFileData(const AddedObjectsFileData& data) const
 {
-    auto dataPath = GetDataFolderPath();
-    auto filePath = dataPath / data.iniFileName;
+    auto vrEditorPath = GetVREditorFolderPath();
+    auto filePath = vrEditorPath / data.iniFileName;
 
     return WriteIniFile(filePath, data.cellFormKey, data.cellEditorId, data.entries);
 }
 
-std::filesystem::path AddedObjectsParser::GetDataFolderPath() const
+std::filesystem::path AddedObjectsParser::GetVREditorFolderPath() const
 {
-    // Get path relative to Skyrim's Data folder
+    // Get path relative to Skyrim's Data/VREditor folder
     wchar_t exePath[MAX_PATH];
     GetModuleFileNameW(nullptr, exePath, MAX_PATH);
 
     std::filesystem::path skyrimPath(exePath);
     skyrimPath = skyrimPath.parent_path();  // Remove executable name
 
-    return skyrimPath / "Data";
+    auto vrEditorPath = skyrimPath / "Data" / "VREditor";
+
+    // Create the folder if it doesn't exist
+    if (!std::filesystem::exists(vrEditorPath)) {
+        std::error_code ec;
+        std::filesystem::create_directories(vrEditorPath, ec);
+        if (ec) {
+            spdlog::error("AddedObjectsParser: Failed to create VREditor folder: {}", ec.message());
+        } else {
+            spdlog::info("AddedObjectsParser: Created VREditor folder at {}", vrEditorPath.string());
+        }
+    }
+
+    return vrEditorPath;
 }
 
 std::string AddedObjectsParser::BuildIniFileName(RE::TESObjectCELL* cell)

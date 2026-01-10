@@ -70,8 +70,8 @@ size_t AddedObjectsExporter::ExportEntries(
         const auto& [cellEditorId, addedEntries] = cellData;
 
         std::string iniFileName = AddedObjectsParser::BuildIniFileName(cellEditorId, cellFormKey);
-        auto dataPath = parser->GetDataFolderPath();
-        auto filePath = dataPath / iniFileName;
+        auto vrEditorPath = parser->GetVREditorFolderPath();
+        auto filePath = vrEditorPath / iniFileName;
 
         if (parser->WriteIniFile(filePath, cellFormKey, cellEditorId, addedEntries)) {
             totalExported += addedEntries.size();

@@ -7,6 +7,8 @@
 #include "TransformSmoother.h"
 #include "ThumbstickAccelerationHelper.h"
 #include "RemoteNPCPlacementManager.h"
+#include "HandRotationTransformer.h"
+#include "HandTranslationTransformer.h"
 #include "../util/UUID.h"
 #include <RE/Skyrim.h>
 #include <vector>
@@ -108,10 +110,6 @@ private:
     RE::NiPoint3 GetHandPosition() const;
     RE::NiPoint3 GetHandForward() const;
 
-    // Get left hand position and rotation
-    RE::NiPoint3 GetLeftHandPosition() const;
-    RE::NiMatrix3 GetLeftHandRotation() const;
-
     // Calculate the center point for a group of objects
     // z = minimum z of all objects, x/y = average of all objects
     RE::NiPoint3 CalculateSelectionCenter(const std::vector<RemoteGrabObject>& objects) const;
@@ -139,11 +137,11 @@ private:
     // Record all object transforms to action history
     void RecordActions();
 
-    // Left-hand rotation mode helpers
+    // Left-hand gesture mode helpers (rotation + translation)
     void StartLeftHandRotation();    // Called when left trigger pressed
-    void UpdateLeftHandRotation();   // Called each frame while rotating
+    void UpdateLeftHandRotation();   // Called each frame while trigger held (now a no-op, transformers updated in UpdateStandardMode)
     void FinishLeftHandRotation();   // Called when left trigger released
-    void RemoveRotationUndoEntries(); // Called on exit to clean up temp rotation actions
+    void RemoveLeftHandUndoEntries(); // Called on exit to clean up temp undo actions
 
     // Finalize object positions (restore collision, sync Havok)
     void FinalizePositions();
@@ -185,23 +183,27 @@ private:
     InputManager::CallbackId m_bButtonCallbackId = InputManager::InvalidCallbackId;
     InputManager::CallbackId m_leftTriggerCallbackId = InputManager::InvalidCallbackId;
 
-    // Left-hand rotation state
-    bool m_leftTriggerHeld = false;           // True while left trigger is pressed (rotation mode)
+    // Left-hand transform state
+    bool m_leftTriggerHeld = false;           // True while left trigger is pressed
     float m_leftTriggerValue = 0.0f;          // Current trigger axis value
-    RE::NiMatrix3 m_leftHandStartRotation;    // Left hand rotation when trigger pressed
-    RE::NiMatrix3 m_leftHandAccumulatedRotation; // Accumulated rotation from left hand
 
-    // Per-object state captured when a rotation gesture starts
-    // Used for the rotation undo entry's "initial" state
-    struct RotationStartState {
+    // Hand rotation transformer - handles smoothed, inverted rotation from left hand
+    HandRotationTransformer m_rotationTransformer;
+
+    // Hand translation transformer - handles smoothed translation offset from left hand
+    HandTranslationTransformer m_translationTransformer;
+
+    // Per-object state captured when a left-hand gesture starts
+    // Used for the undo entry's "initial" state
+    struct LeftHandGestureStartState {
         RE::NiTransform transform;
         RE::NiPoint3 eulerAngles;
     };
-    std::vector<RotationStartState> m_rotationStartStates;
+    std::vector<LeftHandGestureStartState> m_leftHandStartStates;
 
-    // Tracks rotation undo entries for cleanup on exit
-    // These are removed when exiting RemoteGrabState since the final placement action includes the rotation
-    std::vector<Util::ActionId> m_rotationUndoEntries;
+    // Tracks rotation/translation undo entries for cleanup on exit
+    // These are removed when exiting RemoteGrabState since the final placement action includes them
+    std::vector<Util::ActionId> m_leftHandUndoEntries;
 
     // Ground snap toggle state (press B to toggle on/off)
     // Resets to OFF when starting a new grab

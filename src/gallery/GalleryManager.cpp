@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <algorithm>
+#include <map>
 
 namespace Gallery {
 
@@ -298,6 +299,67 @@ float GalleryManager::CalculateTargetScale(RE::TESBoundObject* baseObj, float re
         sizeX, sizeY, sizeZ, refScale, actualSize, scaleFactor);
 
     return scaleFactor;
+}
+
+std::string GalleryManager::ExtractPluginName(const std::string& baseFormKey) const
+{
+    // Format: "0x[LocalFormID]~[PluginName]"
+    size_t tildePos = baseFormKey.find('~');
+    if (tildePos == std::string::npos || tildePos + 1 >= baseFormKey.size()) {
+        return "";
+    }
+    return baseFormKey.substr(tildePos + 1);
+}
+
+std::vector<GalleryItem> GalleryManager::GetSortedObjects() const
+{
+    if (m_items.empty()) {
+        return {};
+    }
+
+    // Group items by plugin and track newest timestamp per group
+    std::map<std::string, std::vector<const GalleryItem*>> groups;
+    std::map<std::string, uint64_t> groupNewestTimestamp;
+
+    for (const auto& item : m_items) {
+        std::string plugin = ExtractPluginName(item.baseFormKey);
+        groups[plugin].push_back(&item);
+
+        // Track the newest timestamp in each group
+        auto it = groupNewestTimestamp.find(plugin);
+        if (it == groupNewestTimestamp.end() || item.addedTimestamp > it->second) {
+            groupNewestTimestamp[plugin] = item.addedTimestamp;
+        }
+    }
+
+    // Sort items within each group by timestamp (newest first)
+    for (auto& [plugin, items] : groups) {
+        std::sort(items.begin(), items.end(), [](const GalleryItem* a, const GalleryItem* b) {
+            return a->addedTimestamp > b->addedTimestamp;  // Descending (newest first)
+        });
+    }
+
+    // Build list of groups sorted by their newest timestamp (newest first)
+    std::vector<std::pair<std::string, uint64_t>> sortedGroups;
+    sortedGroups.reserve(groupNewestTimestamp.size());
+    for (const auto& [plugin, timestamp] : groupNewestTimestamp) {
+        sortedGroups.emplace_back(plugin, timestamp);
+    }
+    std::sort(sortedGroups.begin(), sortedGroups.end(), [](const auto& a, const auto& b) {
+        return a.second > b.second;  // Descending (newest first)
+    });
+
+    // Build final sorted vector
+    std::vector<GalleryItem> result;
+    result.reserve(m_items.size());
+
+    for (const auto& [plugin, timestamp] : sortedGroups) {
+        for (const GalleryItem* item : groups[plugin]) {
+            result.push_back(*item);
+        }
+    }
+
+    return result;
 }
 
 } // namespace Gallery

@@ -213,12 +213,43 @@ bool BaseObjectSwapperParser::WriteIniFile(const std::filesystem::path& filePath
         return true;  // Nothing to write
     }
 
+    // Determine the session file path - we write to _session.ini to avoid BOS file lock
+    // filePath is the "canonical" swap file path (e.g., VREditor_Location_SWAP.ini)
+    // We write to Data/VREditor/VREditor_Location_SWAP_session.ini instead
+    auto sessionFilePath = GetSessionFilePath(filePath);
+
+    // Ensure the VREditor folder exists
+    auto sessionDir = sessionFilePath.parent_path();
+    if (!std::filesystem::exists(sessionDir)) {
+        std::error_code ec;
+        std::filesystem::create_directories(sessionDir, ec);
+        if (ec) {
+            spdlog::error("BaseObjectSwapperParser: Failed to create directory {}: {}",
+                sessionDir.string(), ec.message());
+            return false;
+        }
+        spdlog::info("BaseObjectSwapperParser: Created directory {}", sessionDir.string());
+    }
+
     // Read existing entries and merge
+    // Priority: session file first (our pending changes), then swap file (BOS baseline)
     std::unordered_map<std::string, BOSTransformEntry> mergedEntries;
 
-    // Load existing entries first (ifstream closes automatically when it goes out of scope)
+    // Load existing entries - prefer session file if it exists, otherwise use swap file
     {
-        auto existingEntries = ParseIniFile(filePath);
+        std::vector<BOSTransformEntry> existingEntries;
+        if (std::filesystem::exists(sessionFilePath)) {
+            // Session file exists - use it (contains our accumulated changes)
+            existingEntries = ParseIniFile(sessionFilePath);
+            spdlog::trace("BaseObjectSwapperParser: Merging with existing session file {}",
+                sessionFilePath.filename().string());
+        } else if (std::filesystem::exists(filePath)) {
+            // No session file yet - start from the swap file (BOS baseline)
+            existingEntries = ParseIniFile(filePath);
+            spdlog::trace("BaseObjectSwapperParser: Starting from swap file {}",
+                filePath.filename().string());
+        }
+
         for (const auto& entry : existingEntries) {
             mergedEntries[entry.formKeyString] = entry;
         }
@@ -246,14 +277,13 @@ bool BaseObjectSwapperParser::WriteIniFile(const std::filesystem::path& filePath
         }
     }
 
-    // Write directly to the file with truncate mode
-    // This avoids the delete+rename approach which fails when BOS has the file locked
-    // (On Windows, you can often write/truncate a file another process has open for reading,
-    // but you cannot delete it)
-    std::ofstream file(filePath, std::ios::trunc);
+    // Write to the SESSION file (not the swap file) to avoid BOS file lock
+    // BOS locks _SWAP.ini files when loading, but doesn't know about _session.ini
+    // On next game start, ApplyPendingSessionFiles() will copy this to the swap file
+    std::ofstream file(sessionFilePath, std::ios::trunc);
     if (!file.is_open()) {
         spdlog::error("BaseObjectSwapperParser: Failed to open {} for writing",
-            filePath.string());
+            sessionFilePath.string());
         return false;
     }
 
@@ -305,12 +335,12 @@ bool BaseObjectSwapperParser::WriteIniFile(const std::filesystem::path& filePath
     // Ensure all data is flushed to disk
     file.flush();
     if (file.fail()) {
-        spdlog::error("BaseObjectSwapperParser: Failed to write data to {}", filePath.string());
+        spdlog::error("BaseObjectSwapperParser: Failed to write data to {}", sessionFilePath.string());
         return false;
     }
 
-    spdlog::info("BaseObjectSwapperParser: Wrote {} entries ({} moved, {} deleted) to {}",
-        mergedEntries.size(), movedEntries.size(), deletedEntries.size(), filePath.string());
+    spdlog::info("BaseObjectSwapperParser: Wrote {} entries ({} moved, {} deleted) to session file {}",
+        mergedEntries.size(), movedEntries.size(), deletedEntries.size(), sessionFilePath.filename().string());
 
     return true;
 }
@@ -337,6 +367,24 @@ std::filesystem::path BaseObjectSwapperParser::GetDataFolderPath() const
     return skyrimPath / "Data";
 }
 
+std::filesystem::path BaseObjectSwapperParser::GetVREditorFolderPath() const
+{
+    auto vrEditorPath = GetDataFolderPath() / "VREditor";
+
+    // Create the folder if it doesn't exist
+    if (!std::filesystem::exists(vrEditorPath)) {
+        std::error_code ec;
+        std::filesystem::create_directories(vrEditorPath, ec);
+        if (ec) {
+            spdlog::error("BaseObjectSwapperParser: Failed to create VREditor folder: {}", ec.message());
+        } else {
+            spdlog::info("BaseObjectSwapperParser: Created VREditor folder at {}", vrEditorPath.string());
+        }
+    }
+
+    return vrEditorPath;
+}
+
 std::string BaseObjectSwapperParser::BuildIniFileName(std::string_view locationName)
 {
     std::string sanitized = SanitizeForFilename(locationName);
@@ -344,6 +392,112 @@ std::string BaseObjectSwapperParser::BuildIniFileName(std::string_view locationN
         sanitized = "Unknown";
     }
     return "VREditor_" + sanitized + "_SWAP.ini";
+}
+
+std::string BaseObjectSwapperParser::BuildSessionIniFileName(std::string_view locationName)
+{
+    std::string sanitized = SanitizeForFilename(locationName);
+    if (sanitized.empty()) {
+        sanitized = "Unknown";
+    }
+    return "VREditor_" + sanitized + "_SWAP_session.ini";
+}
+
+std::filesystem::path BaseObjectSwapperParser::GetSessionFilePath(const std::filesystem::path& swapFilePath)
+{
+    // Session files go in Data/VREditor/ subfolder, not alongside swap files
+    // Convert "VREditor_Location_SWAP.ini" to "VREditor_Location_SWAP_session.ini"
+    std::string filename = swapFilePath.filename().string();
+
+    // Find "_SWAP.ini" and insert "_session" before ".ini"
+    const std::string swapSuffix = "_SWAP.ini";
+    if (filename.size() >= swapSuffix.size() &&
+        filename.substr(filename.size() - swapSuffix.size()) == swapSuffix) {
+        // Replace "_SWAP.ini" with "_SWAP_session.ini"
+        filename = filename.substr(0, filename.size() - 4) + "_session.ini";
+    }
+
+    // Put in VREditor subfolder (swapFilePath is in Data/, session goes to Data/VREditor/)
+    return swapFilePath.parent_path() / "VREditor" / filename;
+}
+
+std::filesystem::path BaseObjectSwapperParser::GetSwapFilePath(const std::filesystem::path& sessionFilePath)
+{
+    // Swap files go in Data/ (parent of VREditor/), session files are in Data/VREditor/
+    // Convert "VREditor_Location_SWAP_session.ini" to "VREditor_Location_SWAP.ini"
+    std::string filename = sessionFilePath.filename().string();
+
+    // Find "_SWAP_session.ini" and replace with "_SWAP.ini"
+    const std::string sessionSuffix = "_SWAP_session.ini";
+    if (filename.size() >= sessionSuffix.size() &&
+        filename.substr(filename.size() - sessionSuffix.size()) == sessionSuffix) {
+        // Replace "_SWAP_session.ini" with "_SWAP.ini"
+        filename = filename.substr(0, filename.size() - sessionSuffix.size()) + "_SWAP.ini";
+    }
+
+    // Session file is in Data/VREditor/, swap file goes to Data/ (parent directory)
+    return sessionFilePath.parent_path().parent_path() / filename;
+}
+
+void BaseObjectSwapperParser::ApplyPendingSessionFiles() const
+{
+    // Session files are stored in Data/VREditor/
+    auto vrEditorPath = GetDataFolderPath() / "VREditor";
+
+    if (!std::filesystem::exists(vrEditorPath)) {
+        spdlog::trace("BaseObjectSwapperParser: VREditor folder doesn't exist, no session files to apply");
+        return;
+    }
+
+    spdlog::info("BaseObjectSwapperParser: Checking for pending session files in VREditor folder...");
+
+    int appliedCount = 0;
+
+    for (const auto& entry : std::filesystem::directory_iterator(vrEditorPath)) {
+        if (!entry.is_regular_file()) {
+            continue;
+        }
+
+        auto filename = entry.path().filename().string();
+
+        // Look for VREditor_*_SWAP_session.ini files
+        if (filename.starts_with("VREditor_") && filename.ends_with("_SWAP_session.ini")) {
+            auto sessionPath = entry.path();
+            auto swapPath = GetSwapFilePath(sessionPath);
+
+            spdlog::info("BaseObjectSwapperParser: Found session file {}, applying to {}",
+                sessionPath.filename().string(), swapPath.filename().string());
+
+            // Copy session file contents to swap file (in Data/ folder)
+            // We do a full copy (not rename) so we keep the session file as a backup
+            // until the next successful write
+            std::error_code ec;
+            std::filesystem::copy_file(sessionPath, swapPath,
+                std::filesystem::copy_options::overwrite_existing, ec);
+
+            if (ec) {
+                spdlog::error("BaseObjectSwapperParser: Failed to copy {} to {}: {}",
+                    sessionPath.filename().string(), swapPath.filename().string(), ec.message());
+            } else {
+                appliedCount++;
+                spdlog::info("BaseObjectSwapperParser: Successfully applied {} to {}",
+                    sessionPath.filename().string(), swapPath.filename().string());
+
+                // Delete the session file after successful copy
+                std::filesystem::remove(sessionPath, ec);
+                if (ec) {
+                    spdlog::warn("BaseObjectSwapperParser: Failed to delete session file {}: {}",
+                        sessionPath.filename().string(), ec.message());
+                }
+            }
+        }
+    }
+
+    if (appliedCount > 0) {
+        spdlog::info("BaseObjectSwapperParser: Applied {} session file(s) to swap files", appliedCount);
+    } else {
+        spdlog::trace("BaseObjectSwapperParser: No pending session files found");
+    }
 }
 
 std::string BaseObjectSwapperParser::SanitizeForFilename(std::string_view input)

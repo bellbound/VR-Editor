@@ -87,12 +87,34 @@ public:
 
     // ========== Utilities ==========
 
-    // Get the Data folder path
+    // Get the Data folder path (where _SWAP.ini files live for BOS)
     std::filesystem::path GetDataFolderPath() const;
 
-    // Build INI filename for a location
+    // Get the VREditor subfolder path (Data/VREditor/)
+    // This is where session files and other VREditor-specific files are stored
+    // Creates the folder if it doesn't exist
+    std::filesystem::path GetVREditorFolderPath() const;
+
+    // Build INI filename for a location (the main _SWAP.ini file BOS reads)
     // Sanitizes location name for filesystem safety
     static std::string BuildIniFileName(std::string_view locationName);
+
+    // Build session INI filename for a location (the _SWAP_session.ini file we write to)
+    // This file is not locked by BOS since it doesn't know about it
+    static std::string BuildSessionIniFileName(std::string_view locationName);
+
+    // Get the session file path corresponding to a swap file path
+    // e.g., "VREditor_Whiterun_SWAP.ini" -> "VREditor_Whiterun_SWAP_session.ini"
+    static std::filesystem::path GetSessionFilePath(const std::filesystem::path& swapFilePath);
+
+    // Get the swap file path corresponding to a session file path
+    // e.g., "VREditor_Whiterun_SWAP_session.ini" -> "VREditor_Whiterun_SWAP.ini"
+    static std::filesystem::path GetSwapFilePath(const std::filesystem::path& sessionFilePath);
+
+    // Apply any pending session files to their corresponding swap files
+    // Should be called on game start BEFORE BOS loads its INI files
+    // This copies _session.ini contents to _SWAP.ini so BOS sees our changes
+    void ApplyPendingSessionFiles() const;
 
     // Sanitize a string for use in filename
     static std::string SanitizeForFilename(std::string_view input);

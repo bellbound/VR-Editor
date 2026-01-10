@@ -2,6 +2,7 @@
 #include "ChangedObjectRegistry.h"
 #include "BaseObjectSwapperExporter.h"
 #include "AddedObjectsExporter.h"
+#include "SpriggitExporter.h"
 #include "../gallery/GalleryManager.h"
 #include "../log.h"
 #include <algorithm>
@@ -57,6 +58,13 @@ void SaveGameDataManager::OnSave(SKSE::SerializationInterface* intfc)
     size_t addedExportedCount = addedExporter->ExportPendingCreatedObjects();
     if (addedExportedCount > 0) {
         spdlog::info("SaveGameDataManager: Exported {} entries to AddedObjects INI files", addedExportedCount);
+    }
+
+    // Export all changes to Spriggit partial YAML files (for advanced modders)
+    auto* spriggitExporter = SpriggitExporter::GetSingleton();
+    size_t spriggitExportedCount = spriggitExporter->ExportAllChanges();
+    if (spriggitExportedCount > 0) {
+        spdlog::info("SaveGameDataManager: Exported {} entries to Spriggit partial YAML files", spriggitExportedCount);
     }
 
     auto* registry = ChangedObjectRegistry::GetSingleton();
