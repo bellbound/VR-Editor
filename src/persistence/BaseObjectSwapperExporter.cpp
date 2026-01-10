@@ -174,6 +174,11 @@ void BaseObjectSwapperExporter::PopulateEntryMetadata(BOSTransformEntry& entry)
                 if (modelPath && modelPath[0] != '\0') {
                     entry.meshName = modelPath;
                 }
+            } else {
+                spdlog::debug("BaseObjectSwapperExporter: {} base object {} is not a TESModel (FormType: {})",
+                    entry.formKeyString,
+                    baseObj->GetFormEditorID() ? baseObj->GetFormEditorID() : "unknown",
+                    RE::FormTypeToString(baseObj->GetFormType()));
             }
         }
     }

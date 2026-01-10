@@ -108,6 +108,9 @@ void InitializeInputSystems()
 	// Initialize EditModeInputManager (needs InputManager)
 	EditModeInputManager::GetSingleton()->Initialize();
 
+	// Initialize SelectionMenu (needs 3DUI interface and EditModeInputManager)
+	SelectionMenu::GetSingleton()->Initialize();
+
 	// Initialize EditModeTransitioner (needs InputManager and FrameCallbackDispatcher)
 	EditModeTransitioner::GetSingleton()->Initialize();
 
@@ -191,8 +194,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 		// Handles delayed re-application of highlights after Disable/Enable cycles
 		Selection::DelayedHighlightRefreshManager::GetSingleton()->Initialize();
 
-		// Initialize SelectionMenu (needs 3DUI interface)
-		SelectionMenu::GetSingleton()->Initialize();
+		// Note: SelectionMenu is initialized in InitializeInputSystems() after EditModeInputManager
 
 		// Register cell event sink - handles cell attach/detach events
 		// - On detach: exits edit mode when player changes cells

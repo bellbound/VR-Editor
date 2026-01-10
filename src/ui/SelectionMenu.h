@@ -16,7 +16,7 @@
 #include "../actions/ResetRotationHandler.h"
 #include "../actions/ActionHistoryRepository.h"
 #include "../util/VRNodes.h"
-#include "../util/InputManager.h"
+#include "../EditModeInputManager.h"
 #include "../gallery/GalleryManager.h"
 #include "../persistence/ChangedObjectRegistry.h"
 #include "../grab/RemoteGrabController.h"
@@ -74,19 +74,18 @@ public:
             RE::DebugNotification("[In-Game Patcher] Please update to the latest version");
         }
 
-        // Register B button callback for quick-select menu
-        auto* inputManager = InputManager::GetSingleton();
-        if (inputManager->IsInitialized()) {
-            m_bButtonCallbackId = inputManager->AddVrButtonCallback(
+        // Register B button callback for quick-select menu (edit mode only)
+        auto* editModeInput = EditModeInputManager::GetSingleton();
+        if (editModeInput->IsInitialized()) {
+            m_bButtonCallbackId = editModeInput->AddVrButtonCallback(
                 vr::ButtonMaskFromId(vr::k_EButton_ApplicationMenu),
                 [this](bool isLeft, bool isReleased, vr::EVRButtonId buttonId) {
                     return this->OnBButtonPressed(isLeft, isReleased);
-                },
-                100  // High priority for UI
+                }
             );
             spdlog::info("SelectionMenu::Initialize - B button callback registered with ID {}", m_bButtonCallbackId);
         } else {
-            spdlog::warn("SelectionMenu::Initialize - InputManager not initialized, B button callback not registered");
+            spdlog::error("SelectionMenu::Initialize - EditModeInputManager not initialized!");
         }
 
         spdlog::info("SelectionMenu::Initialize - 3D UI subsystems initialized successfully (version {})", interfaceVersion);
@@ -97,9 +96,9 @@ public:
     void Shutdown()
     {
         // Unregister B button callback
-        if (m_bButtonCallbackId != InputManager::InvalidCallbackId) {
-            InputManager::GetSingleton()->RemoveVrButtonCallback(m_bButtonCallbackId);
-            m_bButtonCallbackId = InputManager::InvalidCallbackId;
+        if (m_bButtonCallbackId != EditModeInputManager::InvalidCallbackId) {
+            EditModeInputManager::GetSingleton()->RemoveVrButtonCallback(m_bButtonCallbackId);
+            m_bButtonCallbackId = EditModeInputManager::InvalidCallbackId;
         }
 
         if (m_root) {
@@ -156,8 +155,8 @@ public:
             return false;
         }
 
-        // Configure to use world positioning (no VR anchor attachment)
-        m_root->SetVRAnchor(P3DUI::VRAnchorType::None);
+        // Use HMD anchor so facing mode works (menu faces the player)
+        m_root->SetVRAnchor(P3DUI::VRAnchorType::HMD);
         m_root->SetFacingMode(P3DUI::FacingMode::Full);
 
         // === Create Context Dependent ScrollWheel ===
@@ -354,16 +353,10 @@ private:
     SelectionMenu& operator=(const SelectionMenu&) = delete;
 
     // B button press/release handler for quick-select behavior
+    // Note: Only called when in edit mode (filtered by EditModeInputManager)
     bool OnBButtonPressed(bool isLeft, bool isReleased)
     {
-        spdlog::info("SelectionMenu::OnBButtonPressed - isLeft: {}, isReleased: {}, inEditMode: {}",
-            isLeft, isReleased, EditModeManager::GetSingleton()->IsInEditMode());
-
-        // Only handle in edit mode
-        if (!EditModeManager::GetSingleton()->IsInEditMode()) {
-            spdlog::info("SelectionMenu::OnBButtonPressed - Not in edit mode, ignoring");
-            return false;
-        }
+        spdlog::info("SelectionMenu::OnBButtonPressed - isLeft: {}, isReleased: {}", isLeft, isReleased);
 
         if (!isReleased) {
             // B button pressed - show menu at hand
@@ -374,16 +367,18 @@ private:
             // B button released - check hover and execute action
             if (IsMenuOpen()) {
                 // Get currently hovered item using the hand that opened the menu
-                P3DUI::Positionable* hovered = m_api->GetHoveredItem(m_menuOpenedByLeftHand);
+                if (m_api) {
+                    P3DUI::Positionable* hovered = m_api->GetHoveredItem(m_menuOpenedByLeftHand);
 
-                if (hovered) {
-                    const char* id = hovered->GetID();
-                    if (id) {
-                        spdlog::info("SelectionMenu::OnBButtonPressed - Released while hovering '{}'", id);
-                        ExecuteActionById(id);
+                    if (hovered) {
+                        const char* id = hovered->GetID();
+                        if (id) {
+                            spdlog::info("SelectionMenu::OnBButtonPressed - Released while hovering '{}'", id);
+                            ExecuteActionById(id);
+                        }
+                    } else {
+                        spdlog::info("SelectionMenu::OnBButtonPressed - Released with no hover, closing menu");
                     }
-                } else {
-                    spdlog::info("SelectionMenu::OnBButtonPressed - Released with no hover, closing menu");
                 }
 
                 // Always hide menu on B release
@@ -480,25 +475,29 @@ private:
         spdlog::info("SelectionMenu: Unknown element '{}' selected, ignoring", id);
     }
 
-    // Position the menu at the specified hand's world position
+    // Position the menu at the specified hand's position relative to HMD
     void PositionMenuAtHand(bool isLeftHand)
     {
         if (!m_root) return;
 
         auto* hand = isLeftHand ? VRNodes::GetLeftHand() : VRNodes::GetRightHand();
-        if (!hand) {
-            spdlog::warn("SelectionMenu::PositionMenuAtHand - Could not get {} hand node",
+        auto* hmd = VRNodes::GetHMD();
+        if (!hand || !hmd) {
+            spdlog::warn("SelectionMenu::PositionMenuAtHand - Could not get {} hand or HMD node",
                 isLeftHand ? "left" : "right");
             return;
         }
 
-        RE::NiPoint3 handPos = hand->world.translate;
+        // Calculate hand position relative to HMD (since VRAnchor is HMD)
+        RE::NiPoint3 handWorld = hand->world.translate;
+        RE::NiPoint3 hmdWorld = hmd->world.translate;
+        RE::NiPoint3 relativePos = handWorld - hmdWorld;
 
-        // Set world position directly (VRAnchor is None)
-        m_root->SetLocalPosition(handPos.x, handPos.y, handPos.z);
+        // Set position relative to HMD
+        m_root->SetLocalPosition(relativePos.x, relativePos.y, relativePos.z);
 
-        spdlog::info("SelectionMenu::PositionMenuAtHand - Position set to ({:.1f}, {:.1f}, {:.1f})",
-            handPos.x, handPos.y, handPos.z);
+        spdlog::info("SelectionMenu::PositionMenuAtHand - Position set to ({:.1f}, {:.1f}, {:.1f}) relative to HMD",
+            relativePos.x, relativePos.y, relativePos.z);
     }
 
     // Update the selection count text based on number of selected items
@@ -806,7 +805,7 @@ private:
     ContextMenuState m_contextMenuState = ContextMenuState::Hidden;
 
     // B button callback for quick-select
-    InputManager::CallbackId m_bButtonCallbackId = InputManager::InvalidCallbackId;
+    EditModeInputManager::CallbackId m_bButtonCallbackId = EditModeInputManager::InvalidCallbackId;
 
     // Track which hand opened the menu (for hover detection on release)
     bool m_menuOpenedByLeftHand = false;

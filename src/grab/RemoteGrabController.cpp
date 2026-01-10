@@ -717,9 +717,27 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
         // Store whether this object was ground-snapped for use in finalization
         obj.wasGroundSnapped = computed.groundSnapped;
 
-        // Apply left-hand rotation if any
+        // Apply left-hand rotation if any (group rotation around center)
         if (hasLeftHandRotation) {
-            // Combine rotation matrices: leftHandRotation * computed.rotate
+            // Rotate position around group center
+            RE::NiPoint3 offset = {
+                computed.transform.translate.x - centerPos.x,
+                computed.transform.translate.y - centerPos.y,
+                computed.transform.translate.z - centerPos.z
+            };
+            // Matrix * point multiplication
+            RE::NiPoint3 rotatedOffset = {
+                totalLeftHandRotation.entry[0][0] * offset.x + totalLeftHandRotation.entry[0][1] * offset.y + totalLeftHandRotation.entry[0][2] * offset.z,
+                totalLeftHandRotation.entry[1][0] * offset.x + totalLeftHandRotation.entry[1][1] * offset.y + totalLeftHandRotation.entry[1][2] * offset.z,
+                totalLeftHandRotation.entry[2][0] * offset.x + totalLeftHandRotation.entry[2][1] * offset.y + totalLeftHandRotation.entry[2][2] * offset.z
+            };
+            computed.transform.translate = {
+                centerPos.x + rotatedOffset.x,
+                centerPos.y + rotatedOffset.y,
+                centerPos.z + rotatedOffset.z
+            };
+
+            // Rotate object orientation
             computed.transform.rotate = PositioningUtil::MultiplyMatrices(
                 totalLeftHandRotation, computed.transform.rotate);
 
@@ -793,8 +811,26 @@ void RemoteGrabController::RecordActions()
         ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
             obj, smoothed.translate, smoothedAngle, obj.wasGroundSnapped);
 
-        // Apply accumulated left-hand rotation (same as UpdateAllObjects)
+        // Apply accumulated left-hand rotation (group rotation around center)
         if (hasLeftHandRotation) {
+            // Rotate position around group center
+            RE::NiPoint3 offset = {
+                computed.transform.translate.x - smoothed.translate.x,
+                computed.transform.translate.y - smoothed.translate.y,
+                computed.transform.translate.z - smoothed.translate.z
+            };
+            RE::NiPoint3 rotatedOffset = {
+                totalLeftHandRotation.entry[0][0] * offset.x + totalLeftHandRotation.entry[0][1] * offset.y + totalLeftHandRotation.entry[0][2] * offset.z,
+                totalLeftHandRotation.entry[1][0] * offset.x + totalLeftHandRotation.entry[1][1] * offset.y + totalLeftHandRotation.entry[1][2] * offset.z,
+                totalLeftHandRotation.entry[2][0] * offset.x + totalLeftHandRotation.entry[2][1] * offset.y + totalLeftHandRotation.entry[2][2] * offset.z
+            };
+            computed.transform.translate = {
+                smoothed.translate.x + rotatedOffset.x,
+                smoothed.translate.y + rotatedOffset.y,
+                smoothed.translate.z + rotatedOffset.z
+            };
+
+            // Rotate object orientation
             computed.transform.rotate = PositioningUtil::MultiplyMatrices(
                 totalLeftHandRotation, computed.transform.rotate);
             computed.eulerAngles.x += totalLeftHandEuler.x;
@@ -873,8 +909,26 @@ void RemoteGrabController::FinalizePositions()
         ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
             obj, smoothed.translate, smoothedAngle, obj.wasGroundSnapped);
 
-        // Apply accumulated left-hand rotation (same as UpdateAllObjects)
+        // Apply accumulated left-hand rotation (group rotation around center)
         if (hasLeftHandRotation) {
+            // Rotate position around group center
+            RE::NiPoint3 offset = {
+                computed.transform.translate.x - smoothed.translate.x,
+                computed.transform.translate.y - smoothed.translate.y,
+                computed.transform.translate.z - smoothed.translate.z
+            };
+            RE::NiPoint3 rotatedOffset = {
+                totalLeftHandRotation.entry[0][0] * offset.x + totalLeftHandRotation.entry[0][1] * offset.y + totalLeftHandRotation.entry[0][2] * offset.z,
+                totalLeftHandRotation.entry[1][0] * offset.x + totalLeftHandRotation.entry[1][1] * offset.y + totalLeftHandRotation.entry[1][2] * offset.z,
+                totalLeftHandRotation.entry[2][0] * offset.x + totalLeftHandRotation.entry[2][1] * offset.y + totalLeftHandRotation.entry[2][2] * offset.z
+            };
+            computed.transform.translate = {
+                smoothed.translate.x + rotatedOffset.x,
+                smoothed.translate.y + rotatedOffset.y,
+                smoothed.translate.z + rotatedOffset.z
+            };
+
+            // Rotate object orientation
             computed.transform.rotate = PositioningUtil::MultiplyMatrices(
                 totalLeftHandRotation, computed.transform.rotate);
             computed.eulerAngles.x += totalLeftHandEuler.x;
