@@ -49,6 +49,7 @@ set(headers ${headers}
     src/gallery/GalleryItem.h
     src/gallery/GalleryManager.h
     src/gallery/GalleryPlacementUtil.h
+    src/test/SaveFileTestManager.h
     external/VRManagerAPI.h
     external/PapyrusVRTypes.h
     external/VRHookAPI.h

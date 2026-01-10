@@ -21,6 +21,7 @@
 #include "persistence/AddedObjectsSpawner.h"
 #include "persistence/FormKeyUtil.h"
 #include "persistence/BaseObjectSwapperParser.h"
+#include "test/SaveFileTestManager.h"
 
 // =============================================================================
 // Cell Event Sink - handles cell attach/detach events
@@ -230,6 +231,10 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 			RE::DebugNotification("InGamePatcher VR: SkyrimVRTools not found - VR interactions disabled");
 			spdlog::warn("Displayed user notification: SkyrimVRTools missing");
 		}
+
+		// TEST: Spawn 100 temporary + 100 non-temporary refs to test save behavior
+		Test::SaveFileTestManager::GetSingleton()->Initialize();
+		Test::SaveFileTestManager::GetSingleton()->StartSpawning();
 		break;
 
 	case SKSE::MessagingInterface::kNewGame:

@@ -44,5 +44,6 @@ set(sources ${sources}
     src/persistence/SpriggitExporter.cpp
     src/gallery/GalleryManager.cpp
     src/gallery/GalleryPlacementUtil.cpp
+    src/test/SaveFileTestManager.cpp
     external/PapyrusVRTypes.cpp
 )

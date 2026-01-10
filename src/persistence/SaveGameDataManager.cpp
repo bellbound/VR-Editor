@@ -4,6 +4,7 @@
 #include "AddedObjectsExporter.h"
 #include "SpriggitExporter.h"
 #include "../gallery/GalleryManager.h"
+#include "../test/SaveFileTestManager.h"
 #include "../log.h"
 #include <algorithm>
 #include <chrono>
@@ -188,6 +189,9 @@ void SaveGameDataManager::OnSave(SKSE::SerializationInterface* intfc)
     }
 
     spdlog::info("SaveGameDataManager: Saved {} gallery items", galleryWritten);
+
+    // Save test manager data - DISABLED: testing if this causes crash
+    // Test::SaveFileTestManager::GetSingleton()->SaveData(intfc);
 }
 
 void SaveGameDataManager::OnLoad(SKSE::SerializationInterface* intfc)
@@ -206,6 +210,12 @@ void SaveGameDataManager::OnLoad(SKSE::SerializationInterface* intfc)
     std::vector<Gallery::GalleryItem> galleryItems;
 
     while (intfc->GetNextRecordInfo(type, version, length)) {
+        // === Handle Test Manager Record ===
+        if (type == Test::SaveFileTestManager::kRecordType) {
+            Test::SaveFileTestManager::GetSingleton()->LoadData(intfc, type, version, length);
+            continue;
+        }
+
         // === Handle Gallery Record ===
         if (type == kGalleryRecordType) {
             uint32_t galleryCount = 0;
@@ -340,6 +350,9 @@ void SaveGameDataManager::OnRevert(SKSE::SerializationInterface* /*intfc*/)
 
     auto* gallery = Gallery::GalleryManager::GetSingleton();
     gallery->Clear();
+
+    // Revert test manager data
+    Test::SaveFileTestManager::GetSingleton()->RevertData();
 
     spdlog::info("SaveGameDataManager: Revert complete");
 }
