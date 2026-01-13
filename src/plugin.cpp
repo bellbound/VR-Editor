@@ -222,6 +222,10 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 	case SKSE::MessagingInterface::kPostLoadGame:
 		spdlog::info("PostLoadGame");
 
+		// Process pending hard deletes for dynamic references (copies/gallery spawns)
+		// These were marked for deletion but SetDelete was deferred to this safe point
+		Persistence::ChangedObjectRegistry::GetSingleton()->ProcessPendingHardDeletes();
+
 		// Initialize input systems now - after 3DUI has registered with SkyrimVRTools
 		// This ensures 3DUI input callbacks fire first and can consume events
 		InitializeInputSystems();
@@ -233,8 +237,8 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 		}
 
 		// TEST: Spawn 100 temporary + 100 non-temporary refs to test save behavior
-		Test::SaveFileTestManager::GetSingleton()->Initialize();
-		Test::SaveFileTestManager::GetSingleton()->StartSpawning();
+		//Test::SaveFileTestManager::GetSingleton()->Initialize();
+		//Test::SaveFileTestManager::GetSingleton()->StartSpawning();
 		break;
 
 	case SKSE::MessagingInterface::kNewGame:

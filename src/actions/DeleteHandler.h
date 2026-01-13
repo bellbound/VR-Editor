@@ -5,8 +5,10 @@
 #include "../selection/SelectionState.h"
 #include "../visuals/ObjectHighlighter.h"
 #include "../persistence/ChangedObjectRegistry.h"
+#include "../persistence/FormKeyUtil.h"
 #include "../log.h"
 #include <vector>
+#include <fmt/format.h>
 
 namespace Actions {
 
@@ -55,6 +57,10 @@ public:
                 del.transform.scale = 1.0f;
             }
 
+            // Check if this is a dynamic (runtime-created) reference
+            std::string formKey = Persistence::FormKeyUtil::BuildFormKey(info.ref);
+            bool isDynamic = formKey.empty();
+
             // Register deletion in ChangedObjectRegistry (for persistence/tracking)
             Util::ActionId actionId = Util::UUID::Generate();
             registry->RegisterDeletedIfNew(info.ref, del.baseFormId, del.transform, actionId);
@@ -65,9 +71,17 @@ public:
             // Disable the object - hides it but keeps it in the game for undo
             info.ref->Disable();
 
-            deletedObjects.push_back(del);
+            // Dynamic refs (copies/gallery): mark for hard delete on next load
+            // Plugin refs: only disabled, can be re-enabled
+            if (isDynamic) {
+                std::string dynamicKey = fmt::format("0x{:08X}~DYNAMIC", info.formId);
+                registry->MarkPendingHardDelete(dynamicKey);
+                spdlog::info("DeleteHandler: Disabled dynamic ref {:08X}, marked for hard delete", info.formId);
+            } else {
+                spdlog::info("DeleteHandler: Disabled plugin ref {:08X}", info.formId);
+            }
 
-            spdlog::info("DeleteHandler: Disabled object {:08X}", info.formId);
+            deletedObjects.push_back(del);
         }
 
         if (deletedObjects.empty()) {

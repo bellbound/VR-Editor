@@ -8,7 +8,6 @@
 #include "ThumbstickAccelerationHelper.h"
 #include "RemoteNPCPlacementManager.h"
 #include "HandRotationTransformer.h"
-#include "HandTranslationTransformer.h"
 #include "../util/UUID.h"
 #include <RE/Skyrim.h>
 #include <vector>
@@ -189,9 +188,6 @@ private:
 
     // Hand rotation transformer - handles smoothed, inverted rotation from left hand
     HandRotationTransformer m_rotationTransformer;
-
-    // Hand translation transformer - handles smoothed translation offset from left hand
-    HandTranslationTransformer m_translationTransformer;
 
     // Per-object state captured when a left-hand gesture starts
     // Used for the undo entry's "initial" state

@@ -2,52 +2,53 @@
 
 #include "RE/Skyrim.h"
 #include <unordered_map>
-#include <vector>
 
 namespace ObjectHighlighter {
 
-// Configuration for the highlight effect
-struct HighlightConfig {
-    RE::NiColor color{0.0f, 1.0f, 0.5f};  // Bright green by default
-    float emissiveMult = 2.0f;             // Glow intensity
+// Effect shader types for different highlight states
+enum class HighlightType {
+    Selection,  // EnchGreenFXShader - for selected objects
+    Hover       // EnchBlueFXShader - for hovered objects
 };
 
-// Stores original material state for restoration
-struct OriginalMaterialState {
-    RE::NiPointer<RE::BSLightingShaderProperty> shader;
-    RE::NiColor originalEmissive;
-    float originalEmissiveMult;
-    bool hadEmissive;
+// Tracks an active effect on a reference
+struct ActiveEffect {
+    RE::TESObjectREFR* ref;
+    RE::ShaderReferenceEffect* effect;
+    HighlightType type;
 };
 
-// Tracks highlighted geometry
-struct HighlightedObject {
-    RE::NiPointer<RE::NiAVObject> target;
-    std::vector<OriginalMaterialState> originalStates;
-};
-
-// Initialize the highlighter system
+// Initialize the highlighter system (caches effect shader forms)
 void Initialize();
 
 // Shutdown and cleanup
 void Shutdown();
 
-// Highlight a mesh with emissive glow effect
+// Highlight a reference with an effect shader
 // Returns true if successfully highlighted
-// formId is optional but recommended - allows unhighlighting even if NiAVObject* changes
-bool Highlight(RE::NiAVObject* target, const HighlightConfig& config = HighlightConfig{}, RE::FormID formId = 0);
+bool Highlight(RE::TESObjectREFR* ref, HighlightType type = HighlightType::Selection);
 
-// Remove highlight from a mesh (by node pointer)
-void Unhighlight(RE::NiAVObject* target);
+// Remove highlight from a reference
+void Unhighlight(RE::TESObjectREFR* ref);
 
-// Remove highlight by FormID (preferred - handles cases where NiAVObject* may have changed)
+// Remove highlight by FormID (preferred - handles cases where ref pointer may have changed)
 void UnhighlightByFormId(RE::FormID formId);
 
 // Remove all highlights
 void UnhighlightAll();
 
-// Check if an object is currently highlighted
-bool IsHighlighted(RE::NiAVObject* target);
+// Check if a reference is currently highlighted
+bool IsHighlighted(RE::TESObjectREFR* ref);
 bool IsHighlightedByFormId(RE::FormID formId);
+
+// Legacy compatibility - these now ignore the NiAVObject* and config,
+// using the formId to find the ref and apply effect shader
+struct HighlightConfig {
+    RE::NiColor color{0.0f, 1.0f, 0.5f};
+    float emissiveMult = 2.0f;
+};
+
+bool Highlight(RE::NiAVObject* target, const HighlightConfig& config, RE::FormID formId);
+void Unhighlight(RE::NiAVObject* target);
 
 } // namespace ObjectHighlighter

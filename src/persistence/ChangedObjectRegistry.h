@@ -24,6 +24,7 @@ struct ChangedObjectSaveGameData {
     std::string baseFormKey;             // Base form key (for created/deleted objects)
     bool wasDeleted = false;             // True if object is currently "deleted"
     bool wasCreated = false;             // True if object was created by this mod (e.g., via copy)
+    bool pendingHardDelete = false;       // True if dynamic ref needs SetDelete() on next load
     int64_t timestamp = 0;               // Unix timestamp (seconds since epoch) when first modified
 
     ChangedObjectSaveGameData() = default;
@@ -108,6 +109,17 @@ public:
     // in a session, the object is removed from the changed objects list
     void OnActionUndone(const Util::ActionId& undoneActionId);
 
+    // ========== Deferred Hard Delete (for Dynamic Refs) ==========
+
+    // Mark a dynamic object for hard deletion on next load
+    // Called when deleting dynamic refs (copies/gallery spawns)
+    // The actual SetDelete() is deferred to PostLoadGame for safety
+    void MarkPendingHardDelete(const std::string& formKey);
+
+    // Process all pending hard deletes
+    // Called from PostLoadGame - calls SetDelete(true) on marked dynamic refs
+    void ProcessPendingHardDeletes();
+
     // ========== Transform Updates (for BOS Export) ==========
 
     // Update the current transform of an object
@@ -121,8 +133,11 @@ public:
     // Used by BaseObjectSwapperExporter to determine what to write
     std::vector<std::pair<std::string, const ChangedObjectRuntimeData*>> GetPendingExportEntries() const;
 
-    // Clear pending export flags (called after successful export)
+    // Clear pending export flags for non-created objects (called after BOS export)
     void ClearPendingExportFlags();
+
+    // Clear pending export flags for created objects only (called after AddedObjects export)
+    void ClearPendingExportFlagsForCreatedObjects();
 
     // ========== Query ==========
 

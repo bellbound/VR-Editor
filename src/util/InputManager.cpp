@@ -3,6 +3,7 @@
 #include "../interfaces/ThreeDUIInterface001.h"
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 uint64_t InputManager::s_lastButtonState[2] = {0, 0};
 uint64_t InputManager::s_blockedHeldButtons[2] = {0, 0};
@@ -182,6 +183,52 @@ const char* InputManager::GetButtonName(uint64_t buttonMask)
 	return "Unknown";
 }
 
+// Returns a string with all button names in the mask
+std::string GetAllButtonNames(uint64_t buttonMask)
+{
+	if (buttonMask == 0) return "(none)";
+
+	std::string result;
+
+	struct ButtonInfo {
+		vr::EVRButtonId id;
+		const char* name;
+	};
+
+	static const ButtonInfo buttons[] = {
+		{vr::k_EButton_System, "System"},
+		{vr::k_EButton_ApplicationMenu, "Menu"},
+		{vr::k_EButton_Grip, "Grip"},
+		{vr::k_EButton_DPad_Left, "DPadL"},
+		{vr::k_EButton_DPad_Up, "DPadU"},
+		{vr::k_EButton_DPad_Right, "DPadR"},
+		{vr::k_EButton_DPad_Down, "DPadD"},
+		{vr::k_EButton_A, "A"},
+		{vr::k_EButton_SteamVR_Touchpad, "Touchpad"},
+		{vr::k_EButton_SteamVR_Trigger, "Trigger"},
+	};
+
+	for (const auto& btn : buttons) {
+		if (buttonMask & vr::ButtonMaskFromId(btn.id)) {
+			if (!result.empty()) result += "+";
+			result += btn.name;
+		}
+	}
+
+	// Check for any unknown bits
+	uint64_t knownMask = 0;
+	for (const auto& btn : buttons) {
+		knownMask |= vr::ButtonMaskFromId(btn.id);
+	}
+	uint64_t unknownBits = buttonMask & ~knownMask;
+	if (unknownBits) {
+		if (!result.empty()) result += "+";
+		result += fmt::format("Unknown(0x{:X})", unknownBits);
+	}
+
+	return result.empty() ? "(none)" : result;
+}
+
 bool InputManager::OnControllerStateChanged(
 	vr::TrackedDeviceIndex_t unControllerDeviceIndex,
 	const vr::VRControllerState_t* pControllerState,
@@ -222,7 +269,7 @@ bool InputManager::OnControllerStateChanged(
 
 	// Debug: log full state when it changes
 	if (currentButtons != lastButtons) {
-		spdlog::info("[{}] State change: 0x{:X} -> 0x{:X}", isLeft ? "Left" : "Right", lastButtons, currentButtons);
+		spdlog::info("[{}] Buttons: {} (0x{:X})", isLeft ? "L" : "R", GetAllButtonNames(currentButtons), currentButtons);
 	}
 
 	// Detect newly pressed buttons (bits that are now 1 but were 0)
@@ -249,7 +296,7 @@ bool InputManager::OnControllerStateChanged(
 	if (p3duiHovering) {
 		uint64_t skippedPressed = newlyPressed & kP3duiBlockedButtons;
 		if (skippedPressed) {
-			spdlog::info("[{}] Button PRESSED SKIPPED (3DUI hover): {} (mask: 0x{:X})", isLeft ? "Left" : "Right", GetButtonName(skippedPressed), skippedPressed);
+			spdlog::info("[{}] SKIP PRESS (3DUI): {}", isLeft ? "L" : "R", GetAllButtonNames(skippedPressed));
 			s_p3duiSkippedButtons[handIndex] |= skippedPressed;  // Remember for release
 			s_blockedHeldButtons[handIndex] |= skippedPressed;  // Block from game output
 			pressedToProcess &= ~skippedPressed;
@@ -259,19 +306,19 @@ bool InputManager::OnControllerStateChanged(
 	// Always skip releases for buttons that were skipped on press
 	uint64_t skippedReleased = newlyReleased & s_p3duiSkippedButtons[handIndex];
 	if (skippedReleased) {
-		spdlog::info("[{}] Button RELEASED SKIPPED (3DUI): {} (mask: 0x{:X})", isLeft ? "Left" : "Right", GetButtonName(skippedReleased), skippedReleased);
+		spdlog::info("[{}] SKIP RELEASE (3DUI): {}", isLeft ? "L" : "R", GetAllButtonNames(skippedReleased));
 		s_p3duiSkippedButtons[handIndex] &= ~skippedReleased;  // Clear tracked buttons
 		releasedToProcess &= ~skippedReleased;
 	}
 
 	if (pressedToProcess) {
-		spdlog::info("[{}] Button PRESSED: {} (mask: 0x{:X})", isLeft ? "Left" : "Right", GetButtonName(pressedToProcess), pressedToProcess);
+		spdlog::info("[{}] PRESSED: {}", isLeft ? "L" : "R", GetAllButtonNames(pressedToProcess));
 		uint64_t blocked = instance->InvokeButtonCallbacks(isLeft, false, pressedToProcess);
 		s_blockedHeldButtons[handIndex] |= blocked;  // Remember blocked buttons while held
 	}
 
 	if (releasedToProcess) {
-		spdlog::info("[{}] Button RELEASED: {} (mask: 0x{:X})", isLeft ? "Left" : "Right", GetButtonName(releasedToProcess), releasedToProcess);
+		spdlog::info("[{}] RELEASED: {}", isLeft ? "L" : "R", GetAllButtonNames(releasedToProcess));
 		instance->InvokeButtonCallbacks(isLeft, true, releasedToProcess);
 		s_blockedHeldButtons[handIndex] &= ~releasedToProcess;  // Stop blocking on release
 	}

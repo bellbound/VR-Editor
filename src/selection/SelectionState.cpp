@@ -85,37 +85,16 @@ void SelectionState::ApplyHighlight(RE::TESObjectREFR* ref)
 {
     if (!ref) return;
 
-    if (auto* node = ref->Get3D()) {
-        RE::FormID formId = ref->GetFormID();
-
-        // Force clear any existing highlight (e.g., hover highlight) before applying selection highlight
-        // Use FormID-based unhighlight to handle cases where node pointer may have changed
-        ObjectHighlighter::UnhighlightByFormId(formId);
-
-        ObjectHighlighter::HighlightConfig config;
-        config.color = kSelectedColor;
-        ObjectHighlighter::Highlight(node, config, formId);
-    }
+    // Effect shader approach: Highlight() automatically handles replacing any existing highlight
+    ObjectHighlighter::Highlight(ref, ObjectHighlighter::HighlightType::Selection);
 }
 
 void SelectionState::RemoveHighlight(RE::TESObjectREFR* ref)
 {
     if (!ref) return;
 
-    RE::FormID formId = ref->GetFormID();
-
-    // Use FormID-based unhighlight - this handles cases where the NiAVObject* pointer
-    // has changed since the highlight was applied (common with physics objects)
-    ObjectHighlighter::UnhighlightByFormId(formId);
-
-    // Also unhighlight the current node directly - this handles cases where:
-    // 1. The 3D was recreated (Disable/Enable cycle) and shaders were reused
-    // 2. The highlight is on the current node but wasn't tracked by FormID
-    // This ensures props and physics objects are properly unhighlighted even when
-    // their 3D node changed since the highlight was applied.
-    if (auto* node = ref->Get3D()) {
-        ObjectHighlighter::Unhighlight(node);
-    }
+    // Effect shader approach uses FormID-based tracking, handles node pointer changes automatically
+    ObjectHighlighter::Unhighlight(ref);
 }
 
 void SelectionState::SetSingleSelection(RE::TESObjectREFR* ref)

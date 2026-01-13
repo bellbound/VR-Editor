@@ -161,12 +161,9 @@ bool EditModeTransitioner::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
                 // Detect the object we're inside and highlight it
                 auto detection = Grab::GrabSurfaceDetector::DetectGrabbable(isLeft);
                 if (detection.canGrab && detection.hitRef) {
-                    if (auto* node = detection.hitRef->Get3D()) {
-                        ObjectHighlighter::Highlight(node, ObjectHighlighter::HighlightConfig{},
-                            detection.hitRef->GetFormID());
-                        spdlog::info("EditModeTransitioner: Highlighted object {:08X}",
-                            detection.hitRef->GetFormID());
-                    }
+                    ObjectHighlighter::Highlight(detection.hitRef, ObjectHighlighter::HighlightType::Selection);
+                    spdlog::info("EditModeTransitioner: Highlighted object {:08X}",
+                        detection.hitRef->GetFormID());
                 }
 
                 editModeManager->Enter();

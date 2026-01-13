@@ -50,7 +50,14 @@ size_t AddedObjectsExporter::ExportPendingCreatedObjects()
     }
 
     spdlog::info("AddedObjectsExporter: Exporting {} created objects", createdEntries.size());
-    return ExportEntries(createdEntries);
+    size_t exported = ExportEntries(createdEntries);
+
+    // Clear pending flags for created objects after successful export
+    if (exported > 0) {
+        registry->ClearPendingExportFlagsForCreatedObjects();
+    }
+
+    return exported;
 }
 
 size_t AddedObjectsExporter::ExportEntries(

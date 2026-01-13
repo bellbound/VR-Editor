@@ -58,10 +58,11 @@ void ChangedObjectRegistry::RegisterDeletedIfNew(RE::TESObjectREFR* ref,
     }
 
     std::string formKey = FormKeyUtil::BuildFormKey(ref);
-    if (formKey.empty()) {
-        spdlog::warn("ChangedObjectRegistry: Could not build form key for {:08X} (dynamic form?)",
-            ref->GetFormID());
-        return;
+    bool isDynamic = formKey.empty();
+    if (isDynamic) {
+        // Dynamic forms (copies/gallery) use FormID directly with DYNAMIC marker
+        formKey = fmt::format("0x{:08X}~DYNAMIC", ref->GetFormID());
+        spdlog::trace("ChangedObjectRegistry: Using dynamic form key for deleted object: {}", formKey);
     }
 
     std::unique_lock lock(m_mutex);
@@ -226,13 +227,31 @@ void ChangedObjectRegistry::ClearPendingExportFlags()
 
     size_t cleared = 0;
     for (auto& [key, data] : m_entries) {
-        if (data.hasPendingExportChanges) {
+        // Only clear flags for non-created objects (BOS export)
+        // Created objects need to keep their flag until AddedObjects export runs
+        if (data.hasPendingExportChanges && !data.saveData.wasCreated) {
             data.hasPendingExportChanges = false;
             cleared++;
         }
     }
 
-    spdlog::trace("ChangedObjectRegistry: Cleared pending export flags on {} entries", cleared);
+    spdlog::trace("ChangedObjectRegistry: Cleared pending export flags on {} entries (skipped created objects)", cleared);
+}
+
+void ChangedObjectRegistry::ClearPendingExportFlagsForCreatedObjects()
+{
+    std::unique_lock lock(m_mutex);
+
+    size_t cleared = 0;
+    for (auto& [key, data] : m_entries) {
+        // Only clear flags for created objects (AddedObjects export)
+        if (data.hasPendingExportChanges && data.saveData.wasCreated) {
+            data.hasPendingExportChanges = false;
+            cleared++;
+        }
+    }
+
+    spdlog::trace("ChangedObjectRegistry: Cleared pending export flags on {} created objects", cleared);
 }
 
 std::optional<ChangedObjectSaveGameData> ChangedObjectRegistry::GetOriginalState(
@@ -293,6 +312,53 @@ void ChangedObjectRegistry::Clear()
     size_t count = m_entries.size();
     m_entries.clear();
     spdlog::info("ChangedObjectRegistry: Cleared {} entries", count);
+}
+
+void ChangedObjectRegistry::MarkPendingHardDelete(const std::string& formKey)
+{
+    std::unique_lock lock(m_mutex);
+
+    auto it = m_entries.find(formKey);
+    if (it != m_entries.end()) {
+        it->second.saveData.pendingHardDelete = true;
+        spdlog::info("ChangedObjectRegistry: Marked {} for hard delete on next load", formKey);
+    } else {
+        spdlog::warn("ChangedObjectRegistry: Cannot mark {} for hard delete - not found in registry", formKey);
+    }
+}
+
+void ChangedObjectRegistry::ProcessPendingHardDeletes()
+{
+    std::unique_lock lock(m_mutex);
+
+    size_t processed = 0;
+    for (auto& [formKey, data] : m_entries) {
+        if (!data.saveData.pendingHardDelete) {
+            continue;
+        }
+
+        RE::FormID runtimeId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
+        if (runtimeId == 0) {
+            spdlog::warn("ChangedObjectRegistry: Failed to resolve {} for hard delete", formKey);
+            data.saveData.pendingHardDelete = false;
+            continue;
+        }
+
+        auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(runtimeId);
+        if (ref) {
+            ref->SetDelete(true);
+            spdlog::info("ChangedObjectRegistry: SetDelete on dynamic ref {:08X} ({})", runtimeId, formKey);
+            processed++;
+        } else {
+            spdlog::warn("ChangedObjectRegistry: Could not find ref {:08X} for hard delete", runtimeId);
+        }
+
+        data.saveData.pendingHardDelete = false;
+    }
+
+    if (processed > 0) {
+        spdlog::info("ChangedObjectRegistry: Processed {} pending hard deletes", processed);
+    }
 }
 
 } // namespace Persistence

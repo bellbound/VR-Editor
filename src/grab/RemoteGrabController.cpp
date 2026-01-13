@@ -358,7 +358,6 @@ void RemoteGrabController::OnEnter()
     m_leftTriggerHeld = false;
     m_leftTriggerValue = 0.0f;
     m_rotationTransformer.Reset();
-    m_translationTransformer.Reset();
     m_leftHandStartStates.clear();
     m_leftHandUndoEntries.clear();
 
@@ -427,7 +426,6 @@ void RemoteGrabController::OnExit()
     m_leftTriggerHeld = false;
     m_leftTriggerValue = 0.0f;
     m_rotationTransformer.Reset();
-    m_translationTransformer.Reset();
     m_leftHandStartStates.clear();
     m_leftHandUndoEntries.clear();
 }
@@ -533,10 +531,9 @@ void RemoteGrabController::UpdateStandardMode(float deltaTime)
         return;
     }
 
-    // Update left-hand transformers if trigger is held
+    // Update left-hand rotation transformer if trigger is held
     if (m_leftTriggerHeld) {
         m_rotationTransformer.Update(deltaTime);
-        m_translationTransformer.Update(deltaTime);
     }
 
     // Process thumbstick input with deadzone and axis isolation
@@ -684,22 +681,10 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
         totalLeftHandEuler.z += currentEuler.z;
     }
 
-    // Get total left-hand translation: accumulated + current
-    RE::NiPoint3 totalLeftHandTranslation = m_translationTransformer.GetAccumulatedTranslation();
-    if (m_translationTransformer.IsActive()) {
-        RE::NiPoint3 currentTranslation = m_translationTransformer.GetTranslationDelta();
-        totalLeftHandTranslation.x += currentTranslation.x;
-        totalLeftHandTranslation.y += currentTranslation.y;
-        totalLeftHandTranslation.z += currentTranslation.z;
-    }
-
-    // Check if any left-hand transform is applied
+    // Check if any left-hand rotation is applied
     bool hasLeftHandRotation = (std::abs(totalLeftHandEuler.x) > 0.001f ||
                                 std::abs(totalLeftHandEuler.y) > 0.001f ||
                                 std::abs(totalLeftHandEuler.z) > 0.001f);
-    bool hasLeftHandTranslation = (std::abs(totalLeftHandTranslation.x) > 0.1f ||
-                                   std::abs(totalLeftHandTranslation.y) > 0.1f ||
-                                   std::abs(totalLeftHandTranslation.z) > 0.1f);
 
     for (auto& obj : m_objects) {
         if (!obj.ref || !obj.ref->Get3D()) {
@@ -747,13 +732,6 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
             computed.eulerAngles.z += totalLeftHandEuler.z;
         }
 
-        // Apply left-hand translation if any (additive with normal placement)
-        if (hasLeftHandTranslation) {
-            computed.transform.translate.x += totalLeftHandTranslation.x;
-            computed.transform.translate.y += totalLeftHandTranslation.y;
-            computed.transform.translate.z += totalLeftHandTranslation.z;
-        }
-
         ApplyTransformToObject(obj.ref, computed.transform);
 
         // Update game's angle data so rotation persists through Update3DPosition()
@@ -789,17 +767,13 @@ void RemoteGrabController::RecordActions()
     RE::NiTransform smoothed = m_smoother.GetCurrent();
     float smoothedAngle = ExtractZRotation(smoothed.rotate);
 
-    // Get accumulated left-hand rotation and translation (same as UpdateAllObjects)
+    // Get accumulated left-hand rotation (same as UpdateAllObjects)
     RE::NiMatrix3 totalLeftHandRotation = m_rotationTransformer.GetAccumulatedRotation();
     RE::NiPoint3 totalLeftHandEuler = m_rotationTransformer.GetAccumulatedEulerDelta();
-    RE::NiPoint3 totalLeftHandTranslation = m_translationTransformer.GetAccumulatedTranslation();
 
     bool hasLeftHandRotation = (std::abs(totalLeftHandEuler.x) > 0.001f ||
                                 std::abs(totalLeftHandEuler.y) > 0.001f ||
                                 std::abs(totalLeftHandEuler.z) > 0.001f);
-    bool hasLeftHandTranslation = (std::abs(totalLeftHandTranslation.x) > 0.1f ||
-                                   std::abs(totalLeftHandTranslation.y) > 0.1f ||
-                                   std::abs(totalLeftHandTranslation.z) > 0.1f);
 
     for (const auto& obj : m_objects) {
         if (!obj.ref || !obj.ref->Get3D()) {
@@ -836,13 +810,6 @@ void RemoteGrabController::RecordActions()
             computed.eulerAngles.x += totalLeftHandEuler.x;
             computed.eulerAngles.y += totalLeftHandEuler.y;
             computed.eulerAngles.z += totalLeftHandEuler.z;
-        }
-
-        // Apply accumulated left-hand translation (same as UpdateAllObjects)
-        if (hasLeftHandTranslation) {
-            computed.transform.translate.x += totalLeftHandTranslation.x;
-            computed.transform.translate.y += totalLeftHandTranslation.y;
-            computed.transform.translate.z += totalLeftHandTranslation.z;
         }
 
         // Check if there was meaningful movement
@@ -885,17 +852,13 @@ void RemoteGrabController::FinalizePositions()
     RE::NiTransform smoothed = m_smoother.GetCurrent();
     float smoothedAngle = ExtractZRotation(smoothed.rotate);
 
-    // Get accumulated left-hand rotation and translation (same as UpdateAllObjects)
+    // Get accumulated left-hand rotation (same as UpdateAllObjects)
     RE::NiMatrix3 totalLeftHandRotation = m_rotationTransformer.GetAccumulatedRotation();
     RE::NiPoint3 totalLeftHandEuler = m_rotationTransformer.GetAccumulatedEulerDelta();
-    RE::NiPoint3 totalLeftHandTranslation = m_translationTransformer.GetAccumulatedTranslation();
 
     bool hasLeftHandRotation = (std::abs(totalLeftHandEuler.x) > 0.001f ||
                                 std::abs(totalLeftHandEuler.y) > 0.001f ||
                                 std::abs(totalLeftHandEuler.z) > 0.001f);
-    bool hasLeftHandTranslation = (std::abs(totalLeftHandTranslation.x) > 0.1f ||
-                                   std::abs(totalLeftHandTranslation.y) > 0.1f ||
-                                   std::abs(totalLeftHandTranslation.z) > 0.1f);
 
     auto* deferredManager = DeferredCollisionUpdateManager::GetSingleton();
 
@@ -936,20 +899,13 @@ void RemoteGrabController::FinalizePositions()
             computed.eulerAngles.z += totalLeftHandEuler.z;
         }
 
-        // Apply accumulated left-hand translation (same as UpdateAllObjects)
-        if (hasLeftHandTranslation) {
-            computed.transform.translate.x += totalLeftHandTranslation.x;
-            computed.transform.translate.y += totalLeftHandTranslation.y;
-            computed.transform.translate.z += totalLeftHandTranslation.z;
-        }
-
         // Sync game data with final position and angles
         obj.ref->SetPosition(computed.transform.translate);
         obj.ref->SetAngle(computed.eulerAngles);
         obj.ref->Update3DPosition(true);
 
-        spdlog::info("RemoteGrabController: Finalized {:08X} with lossless Euler (deltaZ={:.3f}, groundSnapped={}, leftHandRot={}, leftHandTrans={})",
-            obj.formId, smoothedAngle, obj.wasGroundSnapped, hasLeftHandRotation, hasLeftHandTranslation);
+        spdlog::info("RemoteGrabController: Finalized {:08X} with lossless Euler (deltaZ={:.3f}, groundSnapped={}, leftHandRot={})",
+            obj.formId, smoothedAngle, obj.wasGroundSnapped, hasLeftHandRotation);
 
         // Check if player is standing on this object - if so, defer the collision update
         if (deferredManager->RegisterForDeferredUpdate(obj.ref, computed.transform)) {
@@ -1076,9 +1032,8 @@ void RemoteGrabController::StartLeftHandRotation()
         return;
     }
 
-    // Start both transformers (for left hand)
+    // Start rotation transformer (for left hand)
     m_rotationTransformer.Start(true);   // true = left hand
-    m_translationTransformer.Start(true);
 
     // Capture per-object state at the start of this gesture
     // This is used for the undo entry's "initial" state
@@ -1109,24 +1064,19 @@ void RemoteGrabController::FinishLeftHandRotation()
         spdlog::warn("RemoteGrabController: FinishLeftHandRotation - object count mismatch or empty");
         m_leftHandStartStates.clear();
         m_rotationTransformer.Finish();
-        m_translationTransformer.Finish();
         return;
     }
 
-    // Finish the transformers - this "bakes in" the rotation/translation
+    // Finish the rotation transformer - this "bakes in" the rotation
     // so it doesn't snap back when trigger is released
     m_rotationTransformer.Finish();
-    m_translationTransformer.Finish();
 
     // Check if any meaningful change occurred
     RE::NiPoint3 totalRotation = m_rotationTransformer.GetAccumulatedEulerDelta();
-    RE::NiPoint3 totalTranslation = m_translationTransformer.GetAccumulatedTranslation();
-
     float rotationMagnitude = std::abs(totalRotation.x) + std::abs(totalRotation.y) + std::abs(totalRotation.z);
-    float translationMagnitude = std::abs(totalTranslation.x) + std::abs(totalTranslation.y) + std::abs(totalTranslation.z);
 
     // Skip if changes were negligible
-    if (rotationMagnitude < 0.02f && translationMagnitude < 1.0f) {
+    if (rotationMagnitude < 0.02f) {
         spdlog::trace("RemoteGrabController: FinishLeftHandRotation - negligible changes, skipping undo entry");
         m_leftHandStartStates.clear();
         return;
@@ -1188,9 +1138,8 @@ void RemoteGrabController::FinishLeftHandRotation()
     // Reset state for next gesture
     m_leftHandStartStates.clear();
 
-    spdlog::info("RemoteGrabController: Finished left-hand gesture (rotation: x={:.3f}, y={:.3f}, z={:.3f}, translation: {:.1f}, {:.1f}, {:.1f})",
-        totalRotation.x, totalRotation.y, totalRotation.z,
-        totalTranslation.x, totalTranslation.y, totalTranslation.z);
+    spdlog::info("RemoteGrabController: Finished left-hand gesture (rotation: x={:.3f}, y={:.3f}, z={:.3f})",
+        totalRotation.x, totalRotation.y, totalRotation.z);
 }
 
 void RemoteGrabController::RemoveLeftHandUndoEntries()

@@ -108,9 +108,7 @@ void HandTransformController::StartGrab(RE::TESObjectREFR* ref, const RE::NiTran
     m_smoother.SetCurrent(initialTransform);
 
     // Highlight the grabbed object
-    if (auto* node = ref->Get3D()) {
-        ObjectHighlighter::Highlight(node, ObjectHighlighter::HighlightConfig{}, ref->GetFormID());
-    }
+    ObjectHighlighter::Highlight(ref, ObjectHighlighter::HighlightType::Selection);
 }
 
 void HandTransformController::StopGrabForTransition()

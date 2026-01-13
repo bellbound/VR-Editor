@@ -6,84 +6,52 @@ namespace ObjectHighlighter {
 namespace {
     // Global state
     bool g_initialized = false;
-    std::unordered_map<RE::NiAVObject*, HighlightedObject> g_highlightedObjects;
 
-    // Secondary lookup by FormID - handles cases where NiAVObject* changes (physics objects, disable/enable)
-    std::unordered_map<RE::FormID, RE::NiAVObject*> g_formIdToNode;
+    // Cached effect shaders
+    RE::TESEffectShader* g_selectionShader = nullptr;  // EnchGreenFXShader
+    RE::TESEffectShader* g_hoverShader = nullptr;      // EnchBlueFXShader
 
-    // Apply emissive highlight to a single geometry
-    void ApplyHighlightToGeometry(RE::BSGeometry* geom, HighlightedObject& tracked,
-                                   const HighlightConfig& config) {
-        if (!geom) return;
+    // Track active effects by FormID
+    std::unordered_map<RE::FormID, ActiveEffect> g_activeEffects;
 
-        auto& props = geom->GetGeometryRuntimeData().properties;
-        auto* shaderProp = props[RE::BSGeometry::States::kEffect].get();
+    // Editor IDs for the effect shaders
+    constexpr const char* kSelectionShaderEditorId = "EnchGreenFXShader";
+    constexpr const char* kHoverShaderEditorId = "EnchBlueFXShader";
 
-        if (!shaderProp) return;
-
-        auto* lightingShader = netimmerse_cast<RE::BSLightingShaderProperty*>(shaderProp);
-        if (!lightingShader) return;
-
-        // Store original state if not already stored
-        bool found = false;
-        for (auto& state : tracked.originalStates) {
-            if (state.shader.get() == lightingShader) {
-                found = true;
-                break;
-            }
+    RE::TESEffectShader* GetShaderForType(HighlightType type) {
+        switch (type) {
+            case HighlightType::Selection:
+                return g_selectionShader;
+            case HighlightType::Hover:
+                return g_hoverShader;
+            default:
+                return g_selectionShader;
         }
-
-        if (!found) {
-            OriginalMaterialState state;
-            state.shader.reset(lightingShader);
-            if (lightingShader->emissiveColor) {
-                state.originalEmissive = *lightingShader->emissiveColor;
-            } else {
-                state.originalEmissive = RE::NiColor(0.0f, 0.0f, 0.0f);
-            }
-            state.originalEmissiveMult = lightingShader->emissiveMult;
-            state.hadEmissive = lightingShader->emissiveMult > 0.01f;
-            tracked.originalStates.push_back(state);
-        }
-
-        // Apply highlight effect
-        if (lightingShader->emissiveColor) {
-            lightingShader->emissiveColor->red = config.color.red;
-            lightingShader->emissiveColor->green = config.color.green;
-            lightingShader->emissiveColor->blue = config.color.blue;
-        }
-        lightingShader->emissiveMult = config.emissiveMult;
     }
 
-    // Restore original material state
-    void RestoreMaterial(OriginalMaterialState& state) {
-        if (!state.shader) return;
+    void StopEffect(ActiveEffect& active) {
+        // The stored effect pointer can become dangling if the game cleaned it up.
+        // Instead of directly accessing the stored pointer, iterate through the
+        // game's managed effects to find and stop ours safely.
+        if (active.ref) {
+            auto* processLists = RE::ProcessLists::GetSingleton();
+            if (processLists) {
+                RE::TESEffectShader* shader = GetShaderForType(active.type);
+                RE::FormID targetFormId = active.ref->GetFormID();
 
-        auto* lightingShader = state.shader.get();
-        if (lightingShader->emissiveColor) {
-            *lightingShader->emissiveColor = state.originalEmissive;
-        }
-        lightingShader->emissiveMult = state.originalEmissiveMult;
-    }
-
-    // Traverse scenegraph and apply highlight
-    void TraverseAndHighlight(RE::NiAVObject* obj, HighlightedObject& tracked,
-                               const HighlightConfig& config) {
-        if (!obj) return;
-
-        // Check if this is geometry
-        if (auto* geom = obj->AsGeometry()) {
-            ApplyHighlightToGeometry(static_cast<RE::BSGeometry*>(geom), tracked, config);
-        }
-
-        // If it's a node, recurse into children
-        if (auto* node = obj->AsNode()) {
-            for (auto& child : node->GetChildren()) {
-                if (child) {
-                    TraverseAndHighlight(child.get(), tracked, config);
-                }
+                processLists->ForEachShaderEffect([shader, targetFormId](RE::ShaderReferenceEffect* effect) {
+                    if (effect && effect->effectData == shader) {
+                        // Check if this effect is on our target reference
+                        auto targetRef = effect->target.get();
+                        if (targetRef && targetRef.get() && targetRef.get()->GetFormID() == targetFormId) {
+                            effect->finished = true;
+                        }
+                    }
+                    return RE::BSContainer::ForEachResult::kContinue;
+                });
             }
         }
+        active.effect = nullptr;
     }
 
 } // anonymous namespace
@@ -94,123 +62,142 @@ void Initialize() {
         return;
     }
 
-    g_highlightedObjects.clear();
-    g_formIdToNode.clear();
+    // Cache the effect shaders by Editor ID
+    g_selectionShader = RE::TESForm::LookupByEditorID<RE::TESEffectShader>(kSelectionShaderEditorId);
+    g_hoverShader = RE::TESForm::LookupByEditorID<RE::TESEffectShader>(kHoverShaderEditorId);
+
+    if (!g_selectionShader) {
+        spdlog::error("ObjectHighlighter: Failed to find selection shader '{}'", kSelectionShaderEditorId);
+    }
+    if (!g_hoverShader) {
+        spdlog::error("ObjectHighlighter: Failed to find hover shader '{}'", kHoverShaderEditorId);
+    }
+
+    g_activeEffects.clear();
     g_initialized = true;
-    spdlog::info("ObjectHighlighter initialized");
+    spdlog::info("ObjectHighlighter initialized with effect shaders (selection='{}' {:08X}, hover='{}' {:08X})",
+        kSelectionShaderEditorId,
+        g_selectionShader ? g_selectionShader->GetFormID() : 0,
+        kHoverShaderEditorId,
+        g_hoverShader ? g_hoverShader->GetFormID() : 0);
 }
 
 void Shutdown() {
     if (!g_initialized) return;
 
     UnhighlightAll();
+    g_selectionShader = nullptr;
+    g_hoverShader = nullptr;
     g_initialized = false;
     spdlog::info("ObjectHighlighter shutdown");
 }
 
-bool Highlight(RE::NiAVObject* target, const HighlightConfig& config, RE::FormID formId) {
-    if (!target) {
-        spdlog::warn("ObjectHighlighter: Cannot highlight null target");
+bool Highlight(RE::TESObjectREFR* ref, HighlightType type) {
+    if (!ref) {
+        spdlog::warn("ObjectHighlighter: Cannot highlight null reference");
         return false;
     }
 
-    // Check if already highlighted by node pointer
-    if (g_highlightedObjects.contains(target)) {
-        spdlog::trace("ObjectHighlighter: Target already highlighted");
-        return true;
-    }
+    RE::FormID formId = ref->GetFormID();
 
-    // Check if already highlighted by FormID (node pointer may have changed)
-    // If so, unhighlight the old one first
-    if (formId != 0 && g_formIdToNode.contains(formId)) {
-        RE::NiAVObject* oldNode = g_formIdToNode[formId];
-        if (oldNode != target) {
-            spdlog::trace("ObjectHighlighter: FormID {:08X} was highlighted with different node, updating", formId);
-            Unhighlight(oldNode);
+    // Check if already highlighted
+    auto it = g_activeEffects.find(formId);
+    if (it != g_activeEffects.end()) {
+        // If same type, nothing to do
+        if (it->second.type == type) {
+            spdlog::trace("ObjectHighlighter: {:08X} already highlighted with same type", formId);
+            return true;
         }
+        // Different type - stop old effect first
+        StopEffect(it->second);
+        g_activeEffects.erase(it);
     }
 
-    // Create tracking entry
-    HighlightedObject tracked;
-    tracked.target.reset(target);
-
-    // Apply highlight
-    TraverseAndHighlight(target, tracked, config);
-
-    // Store in maps
-    g_highlightedObjects[target] = std::move(tracked);
-    if (formId != 0) {
-        g_formIdToNode[formId] = target;
+    RE::TESEffectShader* shader = GetShaderForType(type);
+    if (!shader) {
+        spdlog::error("ObjectHighlighter: No shader available for type {}", static_cast<int>(type));
+        return false;
     }
 
+    // Apply the effect shader with infinite duration (-1.0f)
+    RE::ShaderReferenceEffect* effect = ref->ApplyEffectShader(shader, -1.0f);
+    if (!effect) {
+        spdlog::warn("ObjectHighlighter: ApplyEffectShader returned null for {:08X}", formId);
+        return false;
+    }
+
+    // Track the active effect
+    ActiveEffect active;
+    active.ref = ref;
+    active.effect = effect;
+    active.type = type;
+    g_activeEffects[formId] = active;
+
+    spdlog::trace("ObjectHighlighter: Applied effect shader to {:08X} (type={})", formId, static_cast<int>(type));
     return true;
 }
 
-void Unhighlight(RE::NiAVObject* target) {
-    if (!target) return;
-
-    auto it = g_highlightedObjects.find(target);
-    if (it == g_highlightedObjects.end()) {
-        return;
-    }
-
-    // Restore all original materials
-    for (auto& state : it->second.originalStates) {
-        RestoreMaterial(state);
-    }
-
-    g_highlightedObjects.erase(it);
-
-    // Also clean up the FormID mapping if this node was tracked there
-    for (auto formIt = g_formIdToNode.begin(); formIt != g_formIdToNode.end(); ) {
-        if (formIt->second == target) {
-            formIt = g_formIdToNode.erase(formIt);
-        } else {
-            ++formIt;
-        }
-    }
+void Unhighlight(RE::TESObjectREFR* ref) {
+    if (!ref) return;
+    UnhighlightByFormId(ref->GetFormID());
 }
 
 void UnhighlightByFormId(RE::FormID formId) {
     if (formId == 0) return;
 
-    auto it = g_formIdToNode.find(formId);
-    if (it == g_formIdToNode.end()) {
-        spdlog::trace("ObjectHighlighter: FormID {:08X} not found in highlight map", formId);
+    auto it = g_activeEffects.find(formId);
+    if (it == g_activeEffects.end()) {
+        spdlog::trace("ObjectHighlighter: FormID {:08X} not found in active effects", formId);
         return;
     }
 
-    RE::NiAVObject* target = it->second;
-    g_formIdToNode.erase(it);
-
-    // Now unhighlight using the stored node pointer
-    auto objIt = g_highlightedObjects.find(target);
-    if (objIt != g_highlightedObjects.end()) {
-        for (auto& state : objIt->second.originalStates) {
-            RestoreMaterial(state);
-        }
-        g_highlightedObjects.erase(objIt);
-        spdlog::trace("ObjectHighlighter: Unhighlighted FormID {:08X} via stored node pointer", formId);
-    }
+    StopEffect(it->second);
+    g_activeEffects.erase(it);
+    spdlog::trace("ObjectHighlighter: Unhighlighted {:08X}", formId);
 }
 
 void UnhighlightAll() {
-    for (auto& [target, tracked] : g_highlightedObjects) {
-        for (auto& state : tracked.originalStates) {
-            RestoreMaterial(state);
-        }
+    for (auto& [formId, active] : g_activeEffects) {
+        StopEffect(active);
     }
-    g_highlightedObjects.clear();
-    g_formIdToNode.clear();
+    g_activeEffects.clear();
     spdlog::trace("ObjectHighlighter: Unhighlighted all objects");
 }
 
-bool IsHighlighted(RE::NiAVObject* target) {
-    return target && g_highlightedObjects.contains(target);
+bool IsHighlighted(RE::TESObjectREFR* ref) {
+    return ref && IsHighlightedByFormId(ref->GetFormID());
 }
 
 bool IsHighlightedByFormId(RE::FormID formId) {
-    return formId != 0 && g_formIdToNode.contains(formId);
+    return formId != 0 && g_activeEffects.contains(formId);
+}
+
+// Legacy compatibility functions - these bridge the old interface to the new one
+bool Highlight(RE::NiAVObject* target, const HighlightConfig& config, RE::FormID formId) {
+    (void)target;  // Not used in effect shader approach
+
+    if (formId == 0) {
+        spdlog::warn("ObjectHighlighter: Legacy Highlight called with formId=0, cannot proceed");
+        return false;
+    }
+
+    // Look up the reference by FormID
+    auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(formId);
+    if (!ref) {
+        spdlog::warn("ObjectHighlighter: Could not find reference for FormID {:08X}", formId);
+        return false;
+    }
+
+    // Determine highlight type based on emissiveMult (hover uses 1.0, selection uses 2.0)
+    HighlightType type = (config.emissiveMult < 1.5f) ? HighlightType::Hover : HighlightType::Selection;
+
+    return Highlight(ref, type);
+}
+
+void Unhighlight(RE::NiAVObject* target) {
+    (void)target;  // Cannot unhighlight by node pointer alone with effect shaders
+    // Callers should use UnhighlightByFormId instead
+    spdlog::trace("ObjectHighlighter: Legacy Unhighlight(NiAVObject*) called - use UnhighlightByFormId for reliable cleanup");
 }
 
 } // namespace ObjectHighlighter

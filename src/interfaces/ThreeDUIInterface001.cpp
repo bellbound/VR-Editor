@@ -1,17 +1,14 @@
 // Consumer-side implementation of P3DUI interface acquisition
-// Requests the interface from the 3DUI plugin via SKSE messaging
+// Uses direct DLL export from 3DUI.dll
 
 #include "ThreeDUIInterface001.h"
 #include "../log.h"
-#include <SKSE/SKSE.h>
+#include <Windows.h>
 
 namespace P3DUI {
 
-// Message structure must match 3DUI's P3DUIMessage
-struct P3DUIMessage {
-    enum { kMessage_QueryInterface = 0x3D01F001 };  // Must match 3DUI's identifier
-    void* (*GetApiFunction)(unsigned int revisionNumber) = nullptr;
-};
+// Function pointer type for direct DLL export
+typedef void* (*GetP3DUIInterfaceFunc)(unsigned int revisionNumber);
 
 // Cached interface pointer
 static Interface001* g_p3duiInterface = nullptr;
@@ -22,39 +19,30 @@ Interface001* GetInterface001() {
         return g_p3duiInterface;
     }
 
-    auto* messaging = SKSE::GetMessagingInterface();
-    if (!messaging) {
-        spdlog::error("P3DUI::GetInterface001: SKSE messaging interface not available");
+    // Get interface via direct DLL export
+    HMODULE hModule = GetModuleHandleA("3DUI.dll");
+    if (!hModule) {
+        spdlog::warn("P3DUI::GetInterface001: 3DUI.dll not loaded");
         return nullptr;
     }
 
-    // Send query to 3DUI plugin
-    P3DUIMessage message;
-    bool dispatched = messaging->Dispatch(
-        P3DUIMessage::kMessage_QueryInterface,
-        &message,
-        sizeof(P3DUIMessage*),
-        "3DUI"
+    auto getInterface = reinterpret_cast<GetP3DUIInterfaceFunc>(
+        GetProcAddress(hModule, "GetP3DUIInterface")
     );
 
-    if (!dispatched) {
-        spdlog::warn("P3DUI::GetInterface001: Message dispatch to 3DUI failed - is 3DUI installed?");
-    }
-
-    if (!message.GetApiFunction) {
-        spdlog::error("P3DUI::GetInterface001: Failed to get API function from 3DUI");
+    if (!getInterface) {
+        spdlog::error("P3DUI::GetInterface001: GetP3DUIInterface export not found in 3DUI.dll");
         return nullptr;
     }
 
-    // Request version 1 of the interface
-    g_p3duiInterface = static_cast<Interface001*>(message.GetApiFunction(1));
+    g_p3duiInterface = static_cast<Interface001*>(getInterface(1));
 
     if (g_p3duiInterface) {
-        spdlog::info("P3DUI::GetInterface001: Successfully obtained interface (version {}, build {})",
+        spdlog::info("P3DUI::GetInterface001: Obtained interface (version {}, build {})",
             g_p3duiInterface->GetInterfaceVersion(),
             g_p3duiInterface->GetBuildNumber());
     } else {
-        spdlog::error("P3DUI::GetInterface001: GetApiFunction returned nullptr");
+        spdlog::error("P3DUI::GetInterface001: GetP3DUIInterface returned nullptr");
     }
 
     return g_p3duiInterface;
