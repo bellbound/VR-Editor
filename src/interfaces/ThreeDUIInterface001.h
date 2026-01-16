@@ -53,6 +53,7 @@ struct Positionable;
 struct Element;
 struct Text;
 struct Container;
+struct ScrollableContainer;
 struct Root;
 struct Interface001;
 
@@ -306,15 +307,22 @@ struct Element : Positionable {
     virtual void SetFacingMode(FacingMode mode) = 0;
     virtual FacingMode GetFacingMode() = 0;
 
+    // === Haptic Feedback ===
+    // When false, no controller vibration on interactions with this element
+    virtual void SetUseHapticFeedback(bool enabled) = 0;
+    virtual bool GetUseHapticFeedback() = 0;
+
+    // === Activateable ===
+    // When false, no haptic pulses AND no hover scale animation
+    // Still tracks hover state and sends events (for non-interactive display elements)
+    virtual void SetActivateable(bool activateable) = 0;
+    virtual bool IsActivateable() = 0;
+
     // === Reserved for future expansion ===
     virtual void _element_reserved1() {}
     virtual void _element_reserved2() {}
     virtual void _element_reserved3() {}
     virtual void _element_reserved4() {}
-    virtual void _element_reserved5() {}
-    virtual void _element_reserved6() {}
-    virtual void _element_reserved7() {}
-    virtual void _element_reserved8() {}
 };
 
 // =============================================================================
@@ -350,6 +358,11 @@ struct Container : Positionable {
     virtual uint32_t GetChildCount() = 0;
     virtual Positionable* GetChildAt(uint32_t index) = 0;
 
+    // === Haptic Feedback ===
+    // When false, suppresses haptic pulses for events bubbling through this container
+    virtual void SetUseHapticFeedback(bool enabled) = 0;
+    virtual bool GetUseHapticFeedback() = 0;
+
     // === Reserved for future expansion ===
     virtual void _container_reserved1() {}
     virtual void _container_reserved2() {}
@@ -357,8 +370,36 @@ struct Container : Positionable {
     virtual void _container_reserved4() {}
     virtual void _container_reserved5() {}
     virtual void _container_reserved6() {}
-    virtual void _container_reserved7() {}
-    virtual void _container_reserved8() {}
+};
+
+// =============================================================================
+// ScrollableContainer - Container with scroll position control
+// =============================================================================
+// Used for containers that support scrolling (e.g., ScrollingRow).
+// Provides methods to query and control the scroll position.
+
+struct ScrollableContainer : Container {
+    // === Scroll Position ===
+    // Get current scroll position as normalized value (0.0 = start, 1.0 = end)
+    virtual float GetScrollPosition() = 0;
+
+    // Set scroll position as normalized value (0.0 = start, 1.0 = end)
+    // Values are clamped to valid range [0.0, 1.0]
+    virtual void SetScrollPosition(float position) = 0;
+
+    // === Scroll Navigation ===
+    // Scroll to make a specific child index visible (centered in view if possible)
+    // index: child index (0-based). Out of range values are clamped.
+    virtual void ScrollToChild(uint32_t index) = 0;
+
+    // Reset scroll to the start position (equivalent to SetScrollPosition(0.0f))
+    virtual void ResetScroll() = 0;
+
+    // === Reserved for future expansion ===
+    virtual void _scrollable_reserved1() {}
+    virtual void _scrollable_reserved2() {}
+    virtual void _scrollable_reserved3() {}
+    virtual void _scrollable_reserved4() {}
 };
 
 // =============================================================================
@@ -427,7 +468,7 @@ struct Interface001 {
     virtual Text* CreateText(const TextConfig& config) = 0;
     virtual Container* CreateScrollWheel(const ScrollWheelConfig& config) = 0;
     virtual Container* CreateRow(const RowConfig& config) = 0;
-    virtual Container* CreateScrollingRow(const ScrollingRowConfig& config) = 0;
+    virtual ScrollableContainer* CreateScrollingRow(const ScrollingRowConfig& config) = 0;
 
     // === Tooltip Display ===
     // Shows a tooltip on the back of the specified VR hand.
