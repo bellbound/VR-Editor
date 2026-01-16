@@ -46,6 +46,7 @@ set(headers ${headers}
     src/persistence/AddedObjectsParser.h
     src/persistence/AddedObjectsSpawner.h
     src/persistence/AddedObjectsExporter.h
+    src/persistence/CreatedObjectTracker.h
     src/gallery/GalleryItem.h
     src/gallery/GalleryManager.h
     src/gallery/GalleryPlacementUtil.h

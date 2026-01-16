@@ -1,4 +1,5 @@
 #include "AddedObjectsSpawner.h"
+#include "CreatedObjectTracker.h"
 #include "FormKeyUtil.h"
 #include "../log.h"
 #include <RE/T/TESDataHandler.h>
@@ -137,6 +138,13 @@ void AddedObjectsSpawner::SpawnEntriesForCell(const std::string& cellFormKey, RE
         if (ref) {
             MarkAsSpawned(entryId);
             spawnedCount++;
+
+            // Register with CreatedObjectTracker for runtime spawning/despawning
+            RE::TESForm* baseForm = AddedObjectsParser::ResolveBaseForm(entry.baseFormString);
+            if (baseForm) {
+                CreatedObjectTracker::GetSingleton()->Add(ref, baseForm->GetFormID(), cellFormKey);
+            }
+
             spdlog::info("AddedObjectsSpawner: Spawned {} at ({:.1f}, {:.1f}, {:.1f}) -> ref {:08X}",
                 entry.baseFormString,
                 entry.position.x, entry.position.y, entry.position.z,

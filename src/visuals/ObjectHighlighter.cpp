@@ -8,15 +8,16 @@ namespace {
     bool g_initialized = false;
 
     // Cached effect shaders
-    RE::TESEffectShader* g_selectionShader = nullptr;  // EnchGreenFXShader
-    RE::TESEffectShader* g_hoverShader = nullptr;      // EnchBlueFXShader
+    RE::TESEffectShader* g_selectionShader = nullptr;  // VRBuilderSelectedShader
+    RE::TESEffectShader* g_hoverShader = nullptr;      // VRBuilderHighlightShader
 
     // Track active effects by FormID
     std::unordered_map<RE::FormID, ActiveEffect> g_activeEffects;
 
-    // Editor IDs for the effect shaders
-    constexpr const char* kSelectionShaderEditorId = "EnchGreenFXShader";
-    constexpr const char* kHoverShaderEditorId = "EnchBlueFXShader";
+    // Plugin and FormID for the effect shaders (VREditor.esp is ESL-flagged)
+    constexpr const char* kShaderPluginName = "VREditor.esp";
+    constexpr RE::FormID kSelectionShaderLocalFormId = 0x802;  // VRBuilderSelectedShader
+    constexpr RE::FormID kHoverShaderLocalFormId = 0x801;      // VRBuilderHighlightShader
 
     RE::TESEffectShader* GetShaderForType(HighlightType type) {
         switch (type) {
@@ -62,23 +63,24 @@ void Initialize() {
         return;
     }
 
-    // Cache the effect shaders by Editor ID
-    g_selectionShader = RE::TESForm::LookupByEditorID<RE::TESEffectShader>(kSelectionShaderEditorId);
-    g_hoverShader = RE::TESForm::LookupByEditorID<RE::TESEffectShader>(kHoverShaderEditorId);
+    // Cache the effect shaders by plugin name + local FormID
+    auto* dataHandler = RE::TESDataHandler::GetSingleton();
+    if (dataHandler) {
+        g_selectionShader = dataHandler->LookupForm<RE::TESEffectShader>(kSelectionShaderLocalFormId, kShaderPluginName);
+        g_hoverShader = dataHandler->LookupForm<RE::TESEffectShader>(kHoverShaderLocalFormId, kShaderPluginName);
+    }
 
     if (!g_selectionShader) {
-        spdlog::error("ObjectHighlighter: Failed to find selection shader '{}'", kSelectionShaderEditorId);
+        spdlog::error("ObjectHighlighter: Failed to find selection shader ({}:{:03X})", kShaderPluginName, kSelectionShaderLocalFormId);
     }
     if (!g_hoverShader) {
-        spdlog::error("ObjectHighlighter: Failed to find hover shader '{}'", kHoverShaderEditorId);
+        spdlog::error("ObjectHighlighter: Failed to find hover shader ({}:{:03X})", kShaderPluginName, kHoverShaderLocalFormId);
     }
 
     g_activeEffects.clear();
     g_initialized = true;
-    spdlog::info("ObjectHighlighter initialized with effect shaders (selection='{}' {:08X}, hover='{}' {:08X})",
-        kSelectionShaderEditorId,
+    spdlog::info("ObjectHighlighter initialized with effect shaders (selection={:08X}, hover={:08X})",
         g_selectionShader ? g_selectionShader->GetFormID() : 0,
-        kHoverShaderEditorId,
         g_hoverShader ? g_hoverShader->GetFormID() : 0);
 }
 

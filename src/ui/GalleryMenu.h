@@ -11,6 +11,8 @@
 #include "../actions/CopyHandler.h"
 #include "../actions/ActionHistoryRepository.h"
 #include "../persistence/ChangedObjectRegistry.h"
+#include "../persistence/CreatedObjectTracker.h"
+#include "../persistence/FormKeyUtil.h"
 #include "../util/UUID.h"
 #include "openvr.h"
 
@@ -301,9 +303,16 @@ private:
                 baseFormId = baseObj->GetFormID();
             }
 
-            // Register with ChangedObjectRegistry for persistence
+            // Register with ChangedObjectRegistry for persistence (INI export)
             Persistence::ChangedObjectRegistry::GetSingleton()->RegisterCreatedObject(
                 placed, baseFormId, transform, actionId);
+
+            // Register with CreatedObjectTracker for runtime spawning/despawning
+            auto* cell = placed->GetParentCell();
+            std::string cellFormKey = cell ? Persistence::FormKeyUtil::BuildFormKey(cell) : "";
+            if (!cellFormKey.empty()) {
+                Persistence::CreatedObjectTracker::GetSingleton()->Add(placed, baseFormId, cellFormKey);
+            }
 
             // Record CopyAction for undo support
             Actions::SingleCopy copy;

@@ -6,6 +6,8 @@
 #include "../selection/DelayedHighlightRefreshManager.h"
 #include "../visuals/ObjectHighlighter.h"
 #include "../persistence/ChangedObjectRegistry.h"
+#include "../persistence/CreatedObjectTracker.h"
+#include "../persistence/FormKeyUtil.h"
 #include "../log.h"
 #include <RE/T/TESDataHandler.h>
 #include <RE/T/TESObjectREFR.h>
@@ -108,8 +110,15 @@ public:
                 transform.scale = 1.0f;
             }
 
-            // Register with ChangedObjectRegistry as a created object
+            // Register with ChangedObjectRegistry as a created object (for INI export)
             registry->RegisterCreatedObject(newRef.get(), baseObj->GetFormID(), transform, actionId);
+
+            // Register with CreatedObjectTracker for runtime spawning/despawning
+            auto* cell = info.ref->GetParentCell();
+            std::string cellFormKey = cell ? Persistence::FormKeyUtil::BuildFormKey(cell) : "";
+            if (!cellFormKey.empty()) {
+                Persistence::CreatedObjectTracker::GetSingleton()->Add(newRef.get(), baseObj->GetFormID(), cellFormKey);
+            }
 
             // Record for undo
             SingleCopy copy;

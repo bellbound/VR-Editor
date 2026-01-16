@@ -19,6 +19,7 @@
 #include "ui/SelectionMenu.h"
 #include "persistence/SaveGameDataManager.h"
 #include "persistence/AddedObjectsSpawner.h"
+#include "persistence/CreatedObjectTracker.h"
 #include "persistence/FormKeyUtil.h"
 #include "persistence/BaseObjectSwapperParser.h"
 #include "test/SaveFileTestManager.h"
@@ -57,18 +58,40 @@ public:
 		}
 
 		if (a_event->attached) {
-			// Player attached to a cell - spawn added objects
+			// Player attached to a cell - handle streaming
 			auto* cell = player->GetParentCell();
 			if (cell) {
+				std::string newCellFormKey = Persistence::FormKeyUtil::BuildFormKey(cell);
+
 				spdlog::info("CellEventSink: Player entered cell {} ({:08X})",
 					cell->GetFormEditorID() ? cell->GetFormEditorID() : "unnamed",
 					cell->GetFormID());
 
-				// Spawn added objects for this cell
+				// Delete created objects from previous cell (if different)
+				auto* tracker = Persistence::CreatedObjectTracker::GetSingleton();
+				if (!m_currentCellFormKey.empty() && m_currentCellFormKey != newCellFormKey) {
+					spdlog::info("CellEventSink: Deleting created objects from previous cell {}", m_currentCellFormKey);
+					tracker->DeleteForCell(m_currentCellFormKey);
+				}
+
+				// Update current cell
+				m_currentCellFormKey = newCellFormKey;
+
+				// Spawn added objects for this cell (from INI files)
 				Persistence::AddedObjectsSpawner::GetSingleton()->OnCellEnter(cell);
+
+				// Spawn session-created objects for this cell (from tracker)
+				tracker->SpawnForCell(newCellFormKey, cell);
 			}
 		} else {
-			// Player detached from a cell - exit edit mode to prevent crashes
+			// Player detached from a cell
+			// Store the cell we're leaving for cleanup when we attach to new cell
+			auto* cell = player->GetParentCell();
+			if (cell) {
+				m_currentCellFormKey = Persistence::FormKeyUtil::BuildFormKey(cell);
+			}
+
+			// Exit edit mode to prevent crashes from invalid refs
 			if (EditModeManager::GetSingleton()->IsInEditMode()) {
 				spdlog::info("CellEventSink: Player detached from cell, exiting edit mode to prevent crash");
 				EditModeManager::GetSingleton()->Exit();
@@ -83,6 +106,9 @@ private:
 	~CellEventSink() = default;
 	CellEventSink(const CellEventSink&) = delete;
 	CellEventSink& operator=(const CellEventSink&) = delete;
+
+	// Track current cell for streaming cleanup
+	std::string m_currentCellFormKey;
 };
 
 // Global interface pointers - available throughout the application

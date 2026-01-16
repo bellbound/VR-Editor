@@ -177,6 +177,26 @@ struct RowConfig {
     }
 };
 
+struct ScrollingRowConfig {
+    uint32_t structSize;            // Must be sizeof(ScrollingRowConfig) - for ABI versioning
+    const char* id;                 // Required: unique identifier
+    float itemSpacing;              // Horizontal distance between columns
+    float rowSpacing;               // Vertical distance between rows (when numRows > 1)
+    uint32_t numRows;               // Number of rows (column-major ordering), default 1
+    float visibleWidth;             // Width of visible area in game units (default 50)
+
+    static ScrollingRowConfig Default(const char* id) {
+        ScrollingRowConfig c{};
+        c.structSize = sizeof(ScrollingRowConfig);
+        c.id = id;
+        c.itemSpacing = 15.0f;
+        c.rowSpacing = 12.0f;
+        c.numRows = 1;
+        c.visibleWidth = 50.0f;
+        return c;
+    }
+};
+
 struct ElementConfig {
     uint32_t structSize;            // Must be sizeof(ElementConfig) - for ABI versioning
     const char* id;                 // Required: unique identifier
@@ -407,6 +427,7 @@ struct Interface001 {
     virtual Text* CreateText(const TextConfig& config) = 0;
     virtual Container* CreateScrollWheel(const ScrollWheelConfig& config) = 0;
     virtual Container* CreateRow(const RowConfig& config) = 0;
+    virtual Container* CreateScrollingRow(const ScrollingRowConfig& config) = 0;
 
     // === Tooltip Display ===
     // Shows a tooltip on the back of the specified VR hand.

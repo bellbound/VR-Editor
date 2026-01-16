@@ -5,6 +5,7 @@
 #include "../selection/SelectionState.h"
 #include "../visuals/ObjectHighlighter.h"
 #include "../persistence/ChangedObjectRegistry.h"
+#include "../persistence/CreatedObjectTracker.h"
 #include "../persistence/FormKeyUtil.h"
 #include "../log.h"
 #include <vector>
@@ -76,7 +77,11 @@ public:
             if (isDynamic) {
                 std::string dynamicKey = fmt::format("0x{:08X}~DYNAMIC", info.formId);
                 registry->MarkPendingHardDelete(dynamicKey);
-                spdlog::info("DeleteHandler: Disabled dynamic ref {:08X}, marked for hard delete", info.formId);
+
+                // Remove from CreatedObjectTracker so it won't be respawned
+                Persistence::CreatedObjectTracker::GetSingleton()->Remove(info.ref);
+
+                spdlog::info("DeleteHandler: Disabled dynamic ref {:08X}, marked for hard delete, removed from tracker", info.formId);
             } else {
                 spdlog::info("DeleteHandler: Disabled plugin ref {:08X}", info.formId);
             }

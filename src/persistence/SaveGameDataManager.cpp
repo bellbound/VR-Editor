@@ -1,5 +1,6 @@
 #include "SaveGameDataManager.h"
 #include "ChangedObjectRegistry.h"
+#include "CreatedObjectTracker.h"
 #include "BaseObjectSwapperExporter.h"
 #include "AddedObjectsExporter.h"
 #include "SpriggitExporter.h"
@@ -46,6 +47,12 @@ void SaveGameDataManager::Initialize(const SKSE::SerializationInterface* seriali
 void SaveGameDataManager::OnSave(SKSE::SerializationInterface* intfc)
 {
     spdlog::info("SaveGameDataManager: Saving changed objects...");
+
+    // Delete all created objects from game world before save
+    // This prevents them from being saved to the normal game save file
+    // We store the player's current cell to respawn objects there after save
+    auto* tracker = CreatedObjectTracker::GetSingleton();
+    std::string playerCellFormKey = tracker->OnPreSave();
 
     // Export pending changes to Base Object Swapper INI files (repositioned existing refs)
     auto* bosExporter = BaseObjectSwapperExporter::GetSingleton();
@@ -192,6 +199,10 @@ void SaveGameDataManager::OnSave(SKSE::SerializationInterface* intfc)
 
     // Save test manager data - DISABLED: testing if this causes crash
     // Test::SaveFileTestManager::GetSingleton()->SaveData(intfc);
+
+    // Respawn created objects in player's current cell after save completes
+    // This prevents the "objects disappear" visual glitch when saving
+    tracker->OnPostSave(playerCellFormKey);
 }
 
 void SaveGameDataManager::OnLoad(SKSE::SerializationInterface* intfc)
