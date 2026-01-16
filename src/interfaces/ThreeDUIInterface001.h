@@ -128,6 +128,7 @@ struct RootConfig {
     EventCallback eventCallback;    // Receives all events from this hierarchy
     uint64_t activationButtonMask;  // VR button mask for activation
     uint64_t grabButtonMask;        // VR button mask for grab
+    float hoverThreshold;           // Distance for hover detection (exit uses 1.25x for hysteresis)
 
     static RootConfig Default(const char* id, const char* modId) {
         RootConfig c{};
@@ -138,6 +139,7 @@ struct RootConfig {
         c.eventCallback = nullptr;
         c.activationButtonMask = 0;
         c.grabButtonMask = 0;
+        c.hoverThreshold = 10.0f;
         return c;
     }
 };
@@ -318,11 +320,22 @@ struct Element : Positionable {
     virtual void SetActivateable(bool activateable) = 0;
     virtual bool IsActivateable() = 0;
 
+    // === Background Projectile ===
+    // Optional secondary model rendered at same position (e.g., for glow effects, panels)
+    // Background is non-interactive and follows primary's visibility lifecycle
+    virtual void SetBackgroundModel(const char* nifPath) = 0;
+    virtual void SetBackgroundScale(float scale) = 0;
+    virtual void ClearBackground() = 0;
+
     // === Reserved for future expansion ===
     virtual void _element_reserved1() {}
     virtual void _element_reserved2() {}
     virtual void _element_reserved3() {}
     virtual void _element_reserved4() {}
+    virtual void _element_reserved5() {}
+    virtual void _element_reserved6() {}
+    virtual void _element_reserved7() {}
+    virtual void _element_reserved8() {}
 };
 
 // =============================================================================
