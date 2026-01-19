@@ -506,8 +506,8 @@ private:
         if (!m_selectionCountText) return;
 
         if (count == 0) {
-            m_selectionCountText->SetText(L"");
-            m_selectionCountText->SetVisible(false);
+            m_selectionCountText->SetText(L"Select an Item using Trigger to edit it");
+            m_selectionCountText->SetVisible(true);
         } else if (count == 1) {
             std::wstring displayText = L"1 Item Selected";
 

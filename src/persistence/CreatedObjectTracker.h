@@ -18,9 +18,10 @@ struct TrackedCreatedObject {
     RE::NiPoint3 rotation;            // Rotation in degrees (for spawning)
     float scale = 1.0f;               // Object scale
 
-    // Transient ref - only valid while object exists in world
+    // Transient ref handle - safely tracks the object while it exists in world
+    // Uses handle system to avoid dangling pointers when engine deletes refs
     // Used for deletion, NOT for persistence
-    RE::TESObjectREFR* currentRef = nullptr;
+    RE::ObjectRefHandle currentRefHandle;
 
     // Generate unique key for deduplication (position-based)
     std::string GetUniqueKey() const;
@@ -55,7 +56,7 @@ public:
     void Add(RE::TESObjectREFR* ref, RE::FormID baseFormId, const std::string& cellFormKey);
 
     // Remove an object from tracking (e.g., when deleted by user)
-    // Matches by currentRef pointer
+    // Matches by currentRefHandle
     void Remove(RE::TESObjectREFR* ref);
 
     // Remove by unique key (position-based)

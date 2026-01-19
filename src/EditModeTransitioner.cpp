@@ -3,6 +3,7 @@
 #include "FrameCallbackDispatcher.h"
 #include "util/Raycast.h"
 #include "util/VRNodes.h"
+#include "util/MenuChecker.h"
 #include "grab/GrabSurfaceDetector.h"
 #include "visuals/ObjectHighlighter.h"
 #include "ui/SelectionMenu.h"
@@ -116,6 +117,13 @@ bool EditModeTransitioner::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
 {
     // Only care about trigger press, not release
     if (isReleased) {
+        return false;
+    }
+
+    // Ignore trigger presses when a blocking menu is open
+    if (MenuChecker::IsGameStopped()) {
+        spdlog::trace("EditModeTransitioner: Ignoring trigger press - blocking menu is open");
+        m_hasLastTrigger = false;  // Reset double-tap state
         return false;
     }
 

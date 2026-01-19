@@ -50,7 +50,7 @@ void CreatedObjectTracker::Add(RE::TESObjectREFR* ref, RE::FormID baseFormId, co
     );
 
     obj.scale = ref->GetScale();
-    obj.currentRef = ref;
+    obj.currentRefHandle = ref->GetHandle();
 
     std::unique_lock lock(m_mutex);
 
@@ -61,10 +61,10 @@ void CreatedObjectTracker::Add(RE::TESObjectREFR* ref, RE::FormID baseFormId, co
     for (const auto& existing : cellObjects) {
         if (existing.GetUniqueKey() == key) {
             spdlog::trace("CreatedObjectTracker::Add - duplicate at position, updating ref");
-            // Update the ref pointer for existing entry
+            // Update the ref handle for existing entry
             for (auto& o : cellObjects) {
                 if (o.GetUniqueKey() == key) {
-                    o.currentRef = ref;
+                    o.currentRefHandle = ref->GetHandle();
                     break;
                 }
             }
@@ -84,9 +84,10 @@ void CreatedObjectTracker::Remove(RE::TESObjectREFR* ref)
 
     std::unique_lock lock(m_mutex);
 
+    auto handleToRemove = ref->GetHandle();
     for (auto& [cellKey, objects] : m_objectsByCell) {
         for (auto it = objects.begin(); it != objects.end(); ++it) {
-            if (it->currentRef == ref) {
+            if (it->currentRefHandle == handleToRemove) {
                 spdlog::info("CreatedObjectTracker::Remove - removed {:08X} from cell {}",
                     ref->GetFormID(), cellKey);
                 objects.erase(it);
@@ -155,16 +156,18 @@ std::string CreatedObjectTracker::OnPreSave()
     size_t deletedCount = 0;
     for (auto& [cellKey, objects] : m_objectsByCell) {
         for (auto& obj : objects) {
-            if (obj.currentRef) {
+            // Safely resolve handle - returns null if ref was deleted by engine
+            auto refPtr = obj.currentRefHandle.get();
+            if (auto* ref = refPtr.get()) {
                 // Update stored transform from current state before deletion
-                obj.position = obj.currentRef->GetPosition();
-                RE::NiPoint3 angleRad = obj.currentRef->GetAngle();
+                obj.position = ref->GetPosition();
+                RE::NiPoint3 angleRad = ref->GetAngle();
                 obj.rotation = RE::NiPoint3(
                     angleRad.x * RAD_TO_DEG,
                     angleRad.y * RAD_TO_DEG,
                     angleRad.z * RAD_TO_DEG
                 );
-                obj.scale = obj.currentRef->GetScale();
+                obj.scale = ref->GetScale();
 
                 DeleteObject(obj);
                 deletedCount++;
@@ -217,14 +220,17 @@ void CreatedObjectTracker::SpawnForCell(const std::string& cellFormKey, RE::TESO
 
     for (auto& obj : it->second) {
         // Skip if already has a valid ref in world
-        if (obj.currentRef && obj.currentRef->Get3D()) {
-            skippedCount++;
-            continue;
+        auto existingPtr = obj.currentRefHandle.get();
+        if (auto* existingRef = existingPtr.get()) {
+            if (existingRef->Get3D()) {
+                skippedCount++;
+                continue;
+            }
         }
 
         auto* newRef = SpawnObject(obj, cell);
         if (newRef) {
-            obj.currentRef = newRef;
+            obj.currentRefHandle = newRef->GetHandle();
             spawnedCount++;
         }
     }
@@ -246,16 +252,18 @@ void CreatedObjectTracker::DeleteForCell(const std::string& cellFormKey)
 
     size_t deletedCount = 0;
     for (auto& obj : it->second) {
-        if (obj.currentRef) {
+        // Safely resolve handle - returns null if ref was deleted by engine
+        auto refPtr = obj.currentRefHandle.get();
+        if (auto* ref = refPtr.get()) {
             // Update stored transform before deletion
-            obj.position = obj.currentRef->GetPosition();
-            RE::NiPoint3 angleRad = obj.currentRef->GetAngle();
+            obj.position = ref->GetPosition();
+            RE::NiPoint3 angleRad = ref->GetAngle();
             obj.rotation = RE::NiPoint3(
                 angleRad.x * RAD_TO_DEG,
                 angleRad.y * RAD_TO_DEG,
                 angleRad.z * RAD_TO_DEG
             );
-            obj.scale = obj.currentRef->GetScale();
+            obj.scale = ref->GetScale();
 
             DeleteObject(obj);
             deletedCount++;
@@ -372,16 +380,23 @@ RE::TESObjectREFR* CreatedObjectTracker::SpawnObject(TrackedCreatedObject& obj, 
 
 void CreatedObjectTracker::DeleteObject(TrackedCreatedObject& obj)
 {
-    if (!obj.currentRef) return;
+    // Safely resolve handle - returns null if ref was already deleted by engine
+    auto refPtr = obj.currentRefHandle.get();
+    auto* ref = refPtr.get();
+    if (!ref) {
+        // Handle was invalid - ref already deleted, just clear our handle
+        obj.currentRefHandle.reset();
+        return;
+    }
 
     // Use SetDelete to remove from game world
     // This marks it for cleanup by the engine
-    obj.currentRef->Disable();
-    obj.currentRef->SetDelete(true);
+    ref->Disable();
+    ref->SetDelete(true);
 
-    spdlog::trace("CreatedObjectTracker::DeleteObject - deleted {:08X}", obj.currentRef->GetFormID());
+    spdlog::trace("CreatedObjectTracker::DeleteObject - deleted {:08X}", ref->GetFormID());
 
-    obj.currentRef = nullptr;
+    obj.currentRefHandle.reset();
 }
 
 RE::TESObjectCELL* CreatedObjectTracker::ResolveCellFromFormKey(const std::string& cellFormKey) const

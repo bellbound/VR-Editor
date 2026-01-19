@@ -11,10 +11,10 @@ public:
     // Reads and stores original HIGGS settings
     void Initialize();
 
-    // Enter edit mode - disables HIGGS grip/trigger
+    // Enter edit mode - disables HIGGS grip/trigger and SkyrimNet VR input
     void Enter();
 
-    // Exit edit mode - restores HIGGS grip/trigger immediately
+    // Exit edit mode - restores HIGGS grip/trigger and SkyrimNet settings
     void Exit();
 
     // Check if currently in edit mode
@@ -34,6 +34,12 @@ private:
     // Restore HIGGS grip and trigger to original values
     void RestoreHiggs();
 
+    // Enable SkyrimNet C++ hotkeys (blocks VR input)
+    void EnableSkyrimNetHotkeys();
+
+    // Restore SkyrimNet hotkeys to original state
+    void RestoreSkyrimNetHotkeys();
+
     bool m_initialized = false;
     bool m_isInEditMode = false;
 
@@ -44,6 +50,11 @@ private:
     // Track if we modified each setting (to avoid restoring settings we didn't change)
     bool m_triggerDisabledByUs = false;
     bool m_gripDisabledByUs = false;
+
+    // SkyrimNet hotkey state tracking
+    // We assume hotkeys are disabled by default (VR input allowed)
+    bool m_originalSkyrimNetHotkeysEnabled = false;
+    bool m_skyrimNetHotkeysChangedByUs = false;
 };
 
 // Global convenience accessor

@@ -1,6 +1,7 @@
 #include "EditModeManager.h"
 #include "EditModeStateManager.h"
 #include "interfaces/higgsinterface001.h"
+#include "util/SkyrimNetInterface.h"
 #include <spdlog/spdlog.h>
 
 EditModeManager* EditModeManager::GetSingleton()
@@ -48,6 +49,7 @@ void EditModeManager::Enter()
 
     spdlog::info("EditModeManager: Entering edit mode");
     DisableHiggs();
+    EnableSkyrimNetHotkeys();
     m_isInEditMode = true;
 
     // Notify state manager to enter initial state (Remote Selection Mode)
@@ -67,6 +69,7 @@ void EditModeManager::Exit()
     EditModeStateManager::GetSingleton()->OnEditModeExit();
 
     RestoreHiggs();
+    RestoreSkyrimNetHotkeys();
     m_isInEditMode = false;
 }
 
@@ -123,5 +126,54 @@ void EditModeManager::RestoreHiggs()
         } else {
             spdlog::warn("EditModeManager: Failed to restore HIGGS grip");
         }
+    }
+}
+
+void EditModeManager::EnableSkyrimNetHotkeys()
+{
+    auto* skyrimNet = SkyrimNetInterface::GetSingleton();
+
+    // Only proceed if SkyrimNet is available and has the hotkey functions
+    if (!skyrimNet->IsAvailable() || !skyrimNet->HasHotkeyFunctions()) {
+        spdlog::debug("EditModeManager: SkyrimNet hotkey control not available");
+        return;
+    }
+
+    // Enable C++ hotkeys (this blocks VR input in SkyrimNet)
+    // We assume the original state is disabled (VR input allowed) since we can't
+    // easily get the current state synchronously from Papyrus
+    if (!m_skyrimNetHotkeysChangedByUs) {
+        int result = skyrimNet->SetCppHotkeysEnabled(true);
+        if (result == 0) {
+            m_skyrimNetHotkeysChangedByUs = true;
+            spdlog::info("EditModeManager: Enabled SkyrimNet C++ hotkeys (blocking VR input)");
+        } else {
+            spdlog::warn("EditModeManager: Failed to enable SkyrimNet C++ hotkeys");
+        }
+    }
+}
+
+void EditModeManager::RestoreSkyrimNetHotkeys()
+{
+    auto* skyrimNet = SkyrimNetInterface::GetSingleton();
+
+    // Only restore if we changed it
+    if (!m_skyrimNetHotkeysChangedByUs) {
+        return;
+    }
+
+    if (!skyrimNet->IsAvailable() || !skyrimNet->HasHotkeyFunctions()) {
+        spdlog::debug("EditModeManager: SkyrimNet hotkey control not available for restore");
+        m_skyrimNetHotkeysChangedByUs = false;
+        return;
+    }
+
+    // Restore to original state (disabled = VR input allowed)
+    int result = skyrimNet->SetCppHotkeysEnabled(m_originalSkyrimNetHotkeysEnabled);
+    if (result == 0) {
+        m_skyrimNetHotkeysChangedByUs = false;
+        spdlog::info("EditModeManager: Restored SkyrimNet C++ hotkeys to {}", m_originalSkyrimNetHotkeysEnabled);
+    } else {
+        spdlog::warn("EditModeManager: Failed to restore SkyrimNet C++ hotkeys");
     }
 }

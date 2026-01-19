@@ -217,7 +217,7 @@ float GalleryManager::CalculateTargetScale(RE::TESBoundObject* baseObj, float re
     // If all bounds are 0, return default scale
     if (sizeX == 0.0f && sizeY == 0.0f && sizeZ == 0.0f) {
         spdlog::info("GalleryManager::CalculateTargetScale - bounds are 0, using default scale");
-        return 0.1f;  // Default fallback
+        return 0.06f;  // Default fallback (reduced for gallery UI)
     }
 
     // Find largest dimension
@@ -226,7 +226,7 @@ float GalleryManager::CalculateTargetScale(RE::TESBoundObject* baseObj, float re
     // Guard against very small values
     if (largestSize < 0.001f) {
         spdlog::info("GalleryManager::CalculateTargetScale - largest dim too small, using default");
-        return 0.1f;
+        return 0.06f;
     }
 
     // The bound data represents the base object's size

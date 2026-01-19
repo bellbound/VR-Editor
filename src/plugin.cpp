@@ -1,6 +1,7 @@
 #include "log.h"
 #include "util/InputManager.h"
 #include "util/MenuChecker.h"
+#include "util/SkyrimNetInterface.h"
 #include "interfaces/higgsinterface001.h"
 #include "interfaces/ThreeDUIInterface001.h"
 #include "EditModeManager.h"
@@ -203,6 +204,9 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 
 		// Initialize EditModeManager (needs HIGGS interface)
 		EditModeManager::GetSingleton()->Initialize();
+
+		// Initialize SkyrimNetInterface (needs Papyrus VM, used for VR input blocking)
+		SkyrimNetInterface::GetSingleton()->Initialize();
 
 		// Initialize FrameCallbackDispatcher
 		FrameCallbackDispatcher::GetSingleton()->Initialize();

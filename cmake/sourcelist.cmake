@@ -12,6 +12,7 @@ set(sources ${sources}
     src/util/Raycast.cpp
     src/util/TouchingObjectsFinder.cpp
     src/util/RotationMath.cpp
+    src/util/SkyrimNetInterface.cpp
     src/visuals/RaycastRenderer.cpp
     src/visuals/ObjectHighlighter.cpp
     src/actions/ActionHistoryRepository.cpp
