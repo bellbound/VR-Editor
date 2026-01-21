@@ -11,7 +11,6 @@
 #include "EditModeStateManager.h"
 #include "selection/SelectionState.h"
 #include "selection/DelayedHighlightRefreshManager.h"
-#include "grab/HandTransformController.h"
 #include "grab/RemoteGrabController.h"
 #include "grab/RemoteSelectionController.h"
 #include "grab/DeferredCollisionUpdateManager.h"
@@ -142,8 +141,7 @@ void InitializeInputSystems()
 	// Initialize EditModeTransitioner (needs InputManager and FrameCallbackDispatcher)
 	EditModeTransitioner::GetSingleton()->Initialize();
 
-	// Initialize grab controllers (order matters: individual controllers first, then state manager)
-	Grab::HandTransformController::GetSingleton()->Initialize();
+	// Initialize grab controllers
 	Grab::RemoteGrabController::GetSingleton()->Initialize();
 	Grab::RemoteSelectionController::GetSingleton()->Initialize();
 

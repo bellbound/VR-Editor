@@ -4,6 +4,7 @@
 #include "ActionHistoryRepository.h"
 #include "../selection/SelectionState.h"
 #include "../selection/DelayedHighlightRefreshManager.h"
+#include "../visuals/ObjectHighlighter.h"
 #include "../log.h"
 #include <vector>
 #include <cmath>
@@ -117,6 +118,9 @@ private:
 
         // Sync the 3D scene node
         ref->Update3DPosition(true);
+
+        // Remove highlight before Disable/Enable destroys 3D - let scheduled refresh reapply it
+        ObjectHighlighter::Unhighlight(ref);
 
         // Disable/Enable cycle to finalize collision
         ref->Disable();

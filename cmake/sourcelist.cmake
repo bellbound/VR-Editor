@@ -20,9 +20,7 @@ set(sources ${sources}
     src/selection/SelectionState.cpp
     src/selection/HoverStateManager.cpp
     src/selection/DelayedHighlightRefreshManager.cpp
-    src/grab/GrabSurfaceDetector.cpp
     src/grab/TransformSmoother.cpp
-    src/grab/HandTransformController.cpp
     src/grab/RemoteGrabController.cpp
     src/grab/RemoteSelectionController.cpp
     src/grab/RemoteNPCPlacementManager.cpp

@@ -52,7 +52,7 @@ public:
     bool IsPending(RE::FormID formId) const;
 
     // Configuration
-    static constexpr float kDefaultDelaySeconds = 1.0f;  // Default delay before refresh
+    static constexpr float kDefaultDelaySeconds = 0.2f;  // Default delay before refresh (200ms)
 
 private:
     DelayedHighlightRefreshManager() = default;

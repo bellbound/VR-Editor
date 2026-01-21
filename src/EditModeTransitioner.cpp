@@ -4,7 +4,6 @@
 #include "util/Raycast.h"
 #include "util/VRNodes.h"
 #include "util/MenuChecker.h"
-#include "grab/GrabSurfaceDetector.h"
 #include "visuals/ObjectHighlighter.h"
 #include "ui/SelectionMenu.h"
 #include "ui/GalleryMenu.h"
@@ -166,13 +165,8 @@ bool EditModeTransitioner::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
             } else {
                 spdlog::info("EditModeTransitioner: Entering edit mode");
 
-                // Detect the object we're inside and highlight it
-                auto detection = Grab::GrabSurfaceDetector::DetectGrabbable(isLeft);
-                if (detection.canGrab && detection.hitRef) {
-                    ObjectHighlighter::Highlight(detection.hitRef, ObjectHighlighter::HighlightType::Selection);
-                    spdlog::info("EditModeTransitioner: Highlighted object {:08X}",
-                        detection.hitRef->GetFormID());
-                }
+                // Show user hint about menu access
+                RE::DebugNotification("Entered Edit mode, hold B to show menu");
 
                 editModeManager->Enter();
 

@@ -1,8 +1,6 @@
 #include "EditModeStateManager.h"
-#include "grab/HandTransformController.h"
 #include "grab/RemoteGrabController.h"
 #include "grab/RemoteSelectionController.h"
-#include "grab/GrabSurfaceDetector.h"
 #include "selection/SelectionState.h"
 #include "selection/HoverStateManager.h"
 #include "visuals/ObjectHighlighter.h"
@@ -134,12 +132,6 @@ bool EditModeStateManager::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
                 }
                 break;
 
-            case EditModeState::HandPlacement:
-                // Delegate release to HandTransformController
-                Grab::HandTransformController::GetSingleton()->OnTriggerReleased();
-                EnterSelecting();  // Return to Selecting, not Idle
-                break;
-
             case EditModeState::RemotePlacement:
                 // Trigger release in RemotePlacement -> finalize and return to Selecting
                 if (m_enteredRemotePlacementFromHold) {
@@ -163,11 +155,8 @@ bool EditModeStateManager::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
 
         switch (m_state) {
             case EditModeState::Idle:
-                // Try to detect nearby grabbable object for hand grab
-                if (!TryDetectNearbyGrab()) {
-                    // Not near anything - enter Selecting
-                    EnterSelecting();
-                }
+                // Enter Selecting mode
+                EnterSelecting();
                 break;
 
             case EditModeState::Selecting:
@@ -182,9 +171,8 @@ bool EditModeStateManager::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
                 }
                 break;
 
-            case EditModeState::HandPlacement:
             case EditModeState::RemotePlacement:
-                // Ignore additional presses in these states
+                // Ignore additional presses in this state
                 break;
         }
     }
@@ -275,40 +263,10 @@ void EditModeStateManager::OnFrameUpdate(float deltaTime)
             // RemoteSelectionController handles the ray casting and highlighting
             break;
 
-        case EditModeState::HandPlacement:
-            // HandTransformController handles its own updates
-            break;
-
         case EditModeState::RemotePlacement:
             // RemoteGrabController handles its own updates
             break;
     }
-}
-
-bool EditModeStateManager::TryDetectNearbyGrab()
-{
-    // Use right hand for detection
-    Grab::GrabDetectionResult detection = Grab::GrabSurfaceDetector::DetectGrabbable(false);
-
-    if (!detection.canGrab || !detection.hitRef) {
-        return false;
-    }
-
-    spdlog::info("EditModeStateManager: TryDetectNearbyGrab - found object {:08X}", detection.hitRef->GetFormID());
-
-    RE::TESObjectREFR* ref = detection.hitRef;
-
-    // Get current object transform
-    RE::NiTransform objectTransform;
-    if (auto* node = ref->Get3D()) {
-        objectTransform = node->world;
-    } else {
-        objectTransform.translate = ref->GetPosition();
-        objectTransform.scale = 1.0f;
-    }
-
-    EnterHandPlacement(ref, objectTransform);
-    return true;
 }
 
 void EditModeStateManager::EnterIdle()
@@ -337,24 +295,6 @@ void EditModeStateManager::EnterSelecting()
     Grab::RemoteSelectionController::GetSingleton()->StartSelection();
 
     spdlog::info("EditModeStateManager: {} -> Selecting", GetStateName(oldState));
-}
-
-void EditModeStateManager::EnterHandPlacement(RE::TESObjectREFR* ref, const RE::NiTransform& initialTransform)
-{
-    EditModeState oldState = m_state;
-
-    m_state = EditModeState::HandPlacement;
-    m_placementRef = ref;
-    m_initialTransform = initialTransform;
-
-    // Set as single selection (for quick workflow)
-    Selection::SelectionState::GetSingleton()->SetSingleSelection(ref);
-
-    // Tell HandTransformController to start grabbing
-    Grab::HandTransformController::GetSingleton()->StartGrab(ref, initialTransform);
-
-    spdlog::info("EditModeStateManager: {} -> HandPlacement ({:08X})",
-        GetStateName(oldState), ref->GetFormID());
 }
 
 void EditModeStateManager::EnterRemotePlacement()
@@ -415,7 +355,6 @@ void EditModeStateManager::Cancel()
             EnterIdle();
             break;
 
-        case EditModeState::HandPlacement:
         case EditModeState::RemotePlacement:
             // TODO: Revert transform changes for placement
             EnterIdle();

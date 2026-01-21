@@ -29,9 +29,7 @@ set(headers ${headers}
     src/ui/SelectionMenu.h
     src/ui/SelectionMenuHelpers.h
     src/ui/MenuViewportManager.h
-    src/grab/GrabSurfaceDetector.h
     src/grab/TransformSmoother.h
-    src/grab/HandTransformController.h
     src/grab/RemoteGrabController.h
     src/grab/RemoteSelectionController.h
     src/grab/RemoteNPCPlacementManager.h

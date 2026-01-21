@@ -9,7 +9,6 @@
 // States:
 // - Idle: Not doing anything (rarely used - edit mode starts in Selecting)
 // - Selecting: Ray-based selection mode - point at objects to highlight
-// - HandPlacement: Object grabbed by hand (near-field manipulation)
 // - RemotePlacement: Object at distance, controlled by thumbstick
 //
 // Trigger Behavior (in Selecting state):
@@ -28,7 +27,6 @@
 enum class EditModeState {
     Idle,              // Not doing anything
     Selecting,         // Ray-based selection mode - click to toggle, hold to exit
-    HandPlacement,     // Object grabbed by hand (single or two-hand)
     RemotePlacement    // Object at distance, controlled by thumbstick
 };
 
@@ -49,7 +47,7 @@ public:
     EditModeState GetState() const { return m_state; }
     bool IsIdle() const { return m_state == EditModeState::Idle; }
     bool IsSelecting() const { return m_state == EditModeState::Selecting; }
-    bool IsPlacing() const { return m_state == EditModeState::HandPlacement || m_state == EditModeState::RemotePlacement; }
+    bool IsPlacing() const { return m_state == EditModeState::RemotePlacement; }
 
     // Get the object being actively manipulated (if in placement mode)
     RE::TESObjectREFR* GetPlacementObject() const { return m_placementRef; }
@@ -84,11 +82,7 @@ private:
     // State transition implementations
     void EnterIdle();
     void EnterSelecting();
-    void EnterHandPlacement(RE::TESObjectREFR* ref, const RE::NiTransform& initialTransform);
     void EnterRemotePlacement();  // Uses current SelectionState
-
-    // Check if hand is near a grabbable object
-    bool TryDetectNearbyGrab();
 
     bool m_initialized = false;
     EditModeState m_state = EditModeState::Idle;
@@ -120,7 +114,6 @@ inline const char* GetStateName(EditModeState state) {
     switch (state) {
         case EditModeState::Idle: return "Idle";
         case EditModeState::Selecting: return "Selecting";
-        case EditModeState::HandPlacement: return "HandPlacement";
         case EditModeState::RemotePlacement: return "RemotePlacement";
         default: return "Unknown";
     }

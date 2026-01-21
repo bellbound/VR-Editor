@@ -39,17 +39,24 @@ namespace {
             if (processLists) {
                 RE::TESEffectShader* shader = GetShaderForType(active.type);
                 RE::FormID targetFormId = active.ref->GetFormID();
+                bool effectFound = false;
 
-                processLists->ForEachShaderEffect([shader, targetFormId](RE::ShaderReferenceEffect* effect) {
+                processLists->ForEachShaderEffect([shader, targetFormId, &effectFound](RE::ShaderReferenceEffect* effect) {
                     if (effect && effect->effectData == shader) {
                         // Check if this effect is on our target reference
                         auto targetRef = effect->target.get();
                         if (targetRef && targetRef.get() && targetRef.get()->GetFormID() == targetFormId) {
                             effect->finished = true;
+                            effectFound = true;
                         }
                     }
                     return RE::BSContainer::ForEachResult::kContinue;
                 });
+
+                if (!effectFound) {
+                    spdlog::warn("ObjectHighlighter: StopEffect could not find effect for {:08X} in ProcessLists (shader={:08X}, type={}). Effect may be stuck or already removed.",
+                        targetFormId, shader ? shader->GetFormID() : 0, static_cast<int>(active.type));
+                }
             }
         }
         active.effect = nullptr;
