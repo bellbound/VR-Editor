@@ -139,7 +139,7 @@ struct RootConfig {
         c.eventCallback = nullptr;
         c.activationButtonMask = 0;
         c.grabButtonMask = 0;
-        c.hoverThreshold = 10.0f;
+        c.hoverThreshold = 7.50f;
         return c;
     }
 };
@@ -326,6 +326,19 @@ struct Element : Positionable {
     virtual void SetBackgroundModel(const char* nifPath) = 0;
     virtual void SetBackgroundScale(float scale) = 0;
     virtual void ClearBackground() = 0;
+
+    // === Label Text ===
+    // Optional text rendered below the element (e.g., item names, descriptions)
+    // Label follows element's visibility lifecycle and is positioned relative to center
+    virtual void SetLabelText(const wchar_t* text) = 0;
+    virtual const wchar_t* GetLabelText() = 0;
+    virtual void SetLabelTextScale(float scale) = 0;
+    virtual float GetLabelTextScale() = 0;
+    virtual void SetLabelTextVisible(bool visible) = 0;
+    virtual bool IsLabelTextVisible() = 0;
+    // Offset from element center in local coordinates (default: {0, 0, -100} = below)
+    virtual void SetLabelOffset(float x, float y, float z) = 0;
+    virtual void ClearLabelText() = 0;
 
     // === Reserved for future expansion ===
     virtual void _element_reserved1() {}
