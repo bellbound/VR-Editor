@@ -62,6 +62,15 @@ void RemoteGrabController::Initialize()
         }
     );
 
+    // Register left A button (X button on Oculus) callback for scale mode
+    // k_EButton_A is the A/X button
+    m_leftAButtonCallbackId = InputManager::GetSingleton()->AddVrButtonCallback(
+        vr::ButtonMaskFromId(vr::k_EButton_A),
+        [this](bool isLeft, bool isReleased, vr::EVRButtonId buttonId) {
+            return this->OnLeftAButton(isLeft, isReleased, buttonId);
+        }
+    );
+
     m_initialized = true;
     spdlog::info("RemoteGrabController initialized");
 }
@@ -96,6 +105,12 @@ void RemoteGrabController::Shutdown()
     if (m_leftTriggerCallbackId != InputManager::InvalidCallbackId) {
         InputManager::GetSingleton()->RemoveVrAxisCallback(m_leftTriggerCallbackId);
         m_leftTriggerCallbackId = InputManager::InvalidCallbackId;
+    }
+
+    // Unregister left A button callback
+    if (m_leftAButtonCallbackId != InputManager::InvalidCallbackId) {
+        InputManager::GetSingleton()->RemoveVrButtonCallback(m_leftAButtonCallbackId);
+        m_leftAButtonCallbackId = InputManager::InvalidCallbackId;
     }
 
     m_initialized = false;
@@ -171,6 +186,11 @@ bool RemoteGrabController::OnLeftTrigger(bool isLeft, uint32_t axisIndex, float 
 
     if (!m_leftTriggerHeld && x >= kTriggerPressThreshold) {
         // Trigger pressed - start rotation mode
+        // Precise rotation only supported for single selection
+        if (m_objects.size() > 1) {
+            RE::DebugNotification("Precise Rotation is only Supported for single selection");
+            return false;  // Don't enter rotation mode
+        }
         m_leftTriggerHeld = true;
         StartLeftHandRotation();
     } else if (m_leftTriggerHeld && x < kTriggerReleaseThreshold) {
@@ -181,6 +201,37 @@ bool RemoteGrabController::OnLeftTrigger(bool isLeft, uint32_t axisIndex, float 
 
     // Consume input when rotation mode is active
     return m_leftTriggerHeld || wasTriggerHeld;
+}
+
+bool RemoteGrabController::OnLeftAButton(bool isLeft, bool isReleased, vr::EVRButtonId buttonId)
+{
+    // Only care about left controller A button (X button on Oculus)
+    if (!isLeft) {
+        return false;
+    }
+
+    // Only active when remote mode is active and not in NPC mode
+    if (!m_isActive || m_isNPCMode) {
+        return false;
+    }
+
+    // Update scale mode state based on button press/release
+    if (!isReleased) {
+        // Button pressed - enable scale mode
+        if (!m_scaleModeActive) {
+            m_scaleModeActive = true;
+            spdlog::info("RemoteGrabController: Scale mode enabled");
+        }
+    } else {
+        // Button released - disable scale mode
+        if (m_scaleModeActive) {
+            m_scaleModeActive = false;
+            spdlog::info("RemoteGrabController: Scale mode disabled");
+        }
+    }
+
+    // Consume input when remote mode is active
+    return true;
 }
 
 void RemoteGrabController::OnEnter()
@@ -354,6 +405,10 @@ void RemoteGrabController::OnEnter()
     // User must press B to enable ground snapping; it doesn't persist between grabs
     m_groundSnapEnabled = false;
 
+    // Reset scale mode state
+    m_scaleModeActive = false;
+    m_accumulatedScaleMultiplier = 1.0f;
+
     // Reset left-hand transform state
     m_leftTriggerHeld = false;
     m_leftTriggerValue = 0.0f;
@@ -421,6 +476,10 @@ void RemoteGrabController::OnExit()
 
     // Reset ground snap toggle
     m_groundSnapEnabled = false;
+
+    // Reset scale mode state
+    m_scaleModeActive = false;
+    m_accumulatedScaleMultiplier = 1.0f;
 
     // Reset left-hand transform state
     m_leftTriggerHeld = false;
@@ -550,12 +609,27 @@ void RemoteGrabController::UpdateStandardMode(float deltaTime)
     accelConfig.requireFullThrottle = true;
     accelConfig.fullThrottleThreshold = 0.92f;
 
-    float speedMultiplier = m_accelerationHelper.Update(stickY, m_distance, deltaTime, accelConfig);
+    // When scale mode is active, Y axis controls scale instead of distance
+    if (m_scaleModeActive) {
+        // Update scale multiplier based on thumbstick Y
+        // Positive Y (thumbstick up) = scale up, Negative Y (thumbstick down) = scale down
+        float scaleChange = stickY * kScaleSpeed * deltaTime;
+        m_accumulatedScaleMultiplier += scaleChange;
 
-    // Update distance with accelerated speed
-    m_distance += stickY * kMoveSpeed * speedMultiplier * deltaTime;
-    if (m_distance < kMinDistance) {
-        m_distance = kMinDistance;
+        // Clamp scale to reasonable bounds
+        if (m_accumulatedScaleMultiplier < kMinScale) {
+            m_accumulatedScaleMultiplier = kMinScale;
+        } else if (m_accumulatedScaleMultiplier > kMaxScale) {
+            m_accumulatedScaleMultiplier = kMaxScale;
+        }
+    } else {
+        float speedMultiplier = m_accelerationHelper.Update(stickY, m_distance, deltaTime, accelConfig);
+
+        // Update distance with accelerated speed
+        m_distance += stickY * kMoveSpeed * speedMultiplier * deltaTime;
+        if (m_distance < kMinDistance) {
+            m_distance = kMinDistance;
+        }
     }
 
     // Update Z rotation based on thumbstick X
@@ -732,10 +806,17 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
             computed.eulerAngles.z += totalLeftHandEuler.z;
         }
 
+        // Apply scale multiplier on top of initial scale
+        float finalScale = obj.initialTransform.scale * m_accumulatedScaleMultiplier;
+        computed.transform.scale = finalScale;
+
         ApplyTransformToObject(obj.ref, computed.transform);
 
         // Update game's angle data so rotation persists through Update3DPosition()
         PositioningUtil::SetAngleNative(obj.ref, computed.eulerAngles);
+
+        // Apply scale directly to the object
+        obj.ref->SetScale(finalScale);
     }
 }
 
@@ -812,12 +893,17 @@ void RemoteGrabController::RecordActions()
             computed.eulerAngles.z += totalLeftHandEuler.z;
         }
 
-        // Check if there was meaningful movement
+        // Apply scale multiplier on top of initial scale
+        float finalScale = obj.initialTransform.scale * m_accumulatedScaleMultiplier;
+        computed.transform.scale = finalScale;
+
+        // Check if there was meaningful movement or scale change
         float distSq = Util::RotationMath::DistanceSquared(
             computed.transform.translate, obj.initialTransform.translate);
+        float scaleChange = std::abs(finalScale - obj.initialTransform.scale);
 
-        // Only include if movement was significant (> 1 unit)
-        if (distSq >= 1.0f) {
+        // Only include if movement was significant (> 1 unit) or scale changed
+        if (distSq >= 1.0f || scaleChange > 0.001f) {
             Actions::SingleTransform st;
             st.formId = obj.formId;
             st.initialTransform = obj.initialTransform;
@@ -830,7 +916,7 @@ void RemoteGrabController::RecordActions()
     }
 
     if (transforms.empty()) {
-        spdlog::trace("RemoteGrabController: No significant movement, skipping action record");
+        spdlog::trace("RemoteGrabController: No significant movement or scale change, skipping action record");
         return;
     }
 
@@ -899,13 +985,18 @@ void RemoteGrabController::FinalizePositions()
             computed.eulerAngles.z += totalLeftHandEuler.z;
         }
 
-        // Sync game data with final position and angles
+        // Apply scale multiplier on top of initial scale
+        float finalScale = obj.initialTransform.scale * m_accumulatedScaleMultiplier;
+        computed.transform.scale = finalScale;
+
+        // Sync game data with final position, angles, and scale
         obj.ref->SetPosition(computed.transform.translate);
         obj.ref->SetAngle(computed.eulerAngles);
+        obj.ref->SetScale(finalScale);
         obj.ref->Update3DPosition(true);
 
-        spdlog::info("RemoteGrabController: Finalized {:08X} with lossless Euler (deltaZ={:.3f}, groundSnapped={}, leftHandRot={})",
-            obj.formId, smoothedAngle, obj.wasGroundSnapped, hasLeftHandRotation);
+        spdlog::info("RemoteGrabController: Finalized {:08X} with lossless Euler (deltaZ={:.3f}, groundSnapped={}, leftHandRot={}, scale={:.3f})",
+            obj.formId, smoothedAngle, obj.wasGroundSnapped, hasLeftHandRotation, finalScale);
 
         // Check if player is standing on this object - if so, defer the collision update
         if (deferredManager->RegisterForDeferredUpdate(obj.ref, computed.transform)) {

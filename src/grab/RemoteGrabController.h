@@ -89,6 +89,9 @@ public:
     static constexpr float kRotateSpeed = 2.0f;            // Radians per second for Z rotation
     static constexpr float kThumbstickDeadzone = 0.15f;    // Ignore small movements
     static constexpr float kGroundRayMaxDistance = 2000.0f; // Max distance for ground snap raycast
+    static constexpr float kScaleSpeed = 1.0f;             // Scale multiplier change per second
+    static constexpr float kMinScale = 0.1f;               // Minimum allowed scale
+    static constexpr float kMaxScale = 10.0f;              // Maximum allowed scale
 
 private:
     RemoteGrabController() = default;
@@ -104,6 +107,9 @@ private:
 
     // Left trigger callback for hand rotation mode
     bool OnLeftTrigger(bool isLeft, uint32_t axisIndex, float x, float y);
+
+    // Left A button callback for scale mode
+    bool OnLeftAButton(bool isLeft, bool isReleased, vr::EVRButtonId buttonId);
 
     // Get hand position and forward direction (right hand)
     RE::NiPoint3 GetHandPosition() const;
@@ -181,6 +187,7 @@ private:
     InputManager::CallbackId m_axisCallbackId = InputManager::InvalidCallbackId;
     InputManager::CallbackId m_bButtonCallbackId = InputManager::InvalidCallbackId;
     InputManager::CallbackId m_leftTriggerCallbackId = InputManager::InvalidCallbackId;
+    InputManager::CallbackId m_leftAButtonCallbackId = InputManager::InvalidCallbackId;
 
     // Left-hand transform state
     bool m_leftTriggerHeld = false;           // True while left trigger is pressed
@@ -205,9 +212,14 @@ private:
     // Resets to OFF when starting a new grab
     bool m_groundSnapEnabled = false;
 
+    // Scale mode state (hold left A/X button to enable)
+    // While held, right thumbstick Y axis scales objects instead of moving
+    bool m_scaleModeActive = false;
+    float m_accumulatedScaleMultiplier = 1.0f;  // Total scale change during this grab
+
     // Group move mode - when enabled, touching objects are auto-included in selection
     // Persists across grabs, toggled via UI button
-    static inline bool s_groupMoveEnabled = true;
+    static inline bool s_groupMoveEnabled = false;
 
 public:
     // Toggle group move mode on/off

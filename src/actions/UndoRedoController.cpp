@@ -397,6 +397,9 @@ void UndoRedoController::ApplyTransform(RE::FormID formId, const RE::NiTransform
     PositioningUtil::SetPositionNative(ref, transform.translate);
     PositioningUtil::SetAngleNative(ref, angles);
 
+    // Apply scale from the transform
+    ref->SetScale(transform.scale);
+
     // Sync the 3D scene node with the new game data position
     ref->Update3DPosition(true);
 
@@ -409,7 +412,8 @@ void UndoRedoController::ApplyTransform(RE::FormID formId, const RE::NiTransform
     // (Enable recreates the 3D which destroys any highlight state)
     Selection::SelectionState::GetSingleton()->RefreshHighlightIfSelected(ref);
 
-    spdlog::trace("UndoRedoController: Applied transform to {:08X} (lossy Matrix→Euler)", formId);
+    spdlog::trace("UndoRedoController: Applied transform to {:08X} (lossy Matrix→Euler, scale={:.3f})",
+        formId, transform.scale);
 }
 
 void UndoRedoController::ApplyTransformWithEuler(RE::FormID formId, const RE::NiTransform& transform,
@@ -432,6 +436,9 @@ void UndoRedoController::ApplyTransformWithEuler(RE::FormID formId, const RE::Ni
     PositioningUtil::SetPositionNative(ref, transform.translate);
     PositioningUtil::SetAngleNative(ref, eulerAngles);
 
+    // Apply scale from the transform
+    ref->SetScale(transform.scale);
+
     // Sync the 3D scene node with the new game data position
     ref->Update3DPosition(true);
 
@@ -442,7 +449,8 @@ void UndoRedoController::ApplyTransformWithEuler(RE::FormID formId, const RE::Ni
     // Reapply highlighting if this object is still selected
     Selection::SelectionState::GetSingleton()->RefreshHighlightIfSelected(ref);
 
-    spdlog::trace("UndoRedoController: Applied transform to {:08X} (lossless Euler)", formId);
+    spdlog::trace("UndoRedoController: Applied transform to {:08X} (lossless Euler, scale={:.3f})",
+        formId, transform.scale);
 }
 
 void UndoRedoController::ApplySelection(const std::vector<RE::FormID>& formIds)
