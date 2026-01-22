@@ -70,19 +70,24 @@ bool GalleryManager::AddObject(RE::TESObjectREFR* ref)
     // Get display name
     std::string displayName = ExtractDisplayName(baseObj);
 
-    // Calculate target scale based on bounding box, adjusted for reference's scale
-    float refScale = ref->GetReferenceRuntimeData().refScale / 100.0f;  // refScale is stored as percentage
+    // Get the reference's scale (stored as percentage, convert to float)
+    float refScale = ref->GetReferenceRuntimeData().refScale / 100.0f;
+
+    // Calculate target scale for UI preview based on bounding box
     float targetScale = CalculateTargetScale(baseObj, refScale);
+
+    // Store the original scale so spawned objects match the saved object's size
+    float originalScale = refScale;
 
     // Create timestamp
     uint64_t timestamp = std::chrono::duration_cast<std::chrono::seconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
 
     // Add to gallery
-    m_items.emplace_back(meshPath, baseFormKey, displayName, targetScale, timestamp);
+    m_items.emplace_back(meshPath, baseFormKey, displayName, targetScale, originalScale, timestamp);
 
-    spdlog::info("GalleryManager::AddObject - added '{}' (mesh: {}, scale: {:.3f}), total items: {}",
-        displayName, meshPath, targetScale, m_items.size());
+    spdlog::info("GalleryManager::AddObject - added '{}' (mesh: {}, targetScale: {:.3f}, originalScale: {:.3f}), total items: {}",
+        displayName, meshPath, targetScale, originalScale, m_items.size());
 
     return true;
 }

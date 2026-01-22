@@ -13,15 +13,17 @@ struct GalleryItem {
     std::string baseFormKey;     // Load-order safe form key for spawning: "0x12AB~Skyrim.esm"
     std::string displayName;     // Cached name for UI tooltip
     float targetScale;           // Pre-calculated scale to fit in UI (based on bounding box)
+    float originalScale;         // Scale of the object when saved to gallery (applied when spawning)
     uint64_t addedTimestamp;     // When added to gallery (seconds since epoch)
 
-    GalleryItem() : targetScale(1.0f), addedTimestamp(0) {}
+    GalleryItem() : targetScale(1.0f), originalScale(1.0f), addedTimestamp(0) {}
 
-    GalleryItem(std::string mesh, std::string formKey, std::string name, float scale, uint64_t timestamp)
+    GalleryItem(std::string mesh, std::string formKey, std::string name, float tgtScale, float origScale, uint64_t timestamp)
         : meshPath(std::move(mesh))
         , baseFormKey(std::move(formKey))
         , displayName(std::move(name))
-        , targetScale(scale)
+        , targetScale(tgtScale)
+        , originalScale(origScale)
         , addedTimestamp(timestamp)
     {}
 };

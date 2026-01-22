@@ -51,7 +51,7 @@ private:
 
     // Gallery record type: 'GALY'
     static constexpr uint32_t kGalleryRecordType = 'YLAG';  // Reversed for little-endian: "GALY"
-    static constexpr uint32_t kGalleryDataVersion = 2;      // v2: Added targetScale, meshPath as primary key
+    static constexpr uint32_t kGalleryDataVersion = 3;      // v3: Added originalScale (v2 migrates to 1.0)
 
     // Safety limits to prevent crashes from corrupted save data
     static constexpr uint32_t kMaxStringLength = 1024;   // Form keys are short (e.g., "0x10C0E3~Skyrim.esm")

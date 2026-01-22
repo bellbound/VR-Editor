@@ -188,6 +188,10 @@ void SaveGameDataManager::OnSave(SKSE::SerializationInterface* intfc)
             spdlog::error("SaveGameDataManager: Failed to write gallery targetScale");
             return;
         }
+        if (!intfc->WriteRecordData(item.originalScale)) {
+            spdlog::error("SaveGameDataManager: Failed to write gallery originalScale");
+            return;
+        }
         if (!intfc->WriteRecordData(item.addedTimestamp)) {
             spdlog::error("SaveGameDataManager: Failed to write gallery timestamp");
             return;
@@ -258,6 +262,15 @@ void SaveGameDataManager::OnLoad(SKSE::SerializationInterface* intfc)
                 if (!intfc->ReadRecordData(item.targetScale)) {
                     spdlog::error("SaveGameDataManager: Failed to read gallery targetScale");
                     break;
+                }
+                // v3+: read originalScale, v2: migrate to 1.0
+                if (version >= 3) {
+                    if (!intfc->ReadRecordData(item.originalScale)) {
+                        spdlog::error("SaveGameDataManager: Failed to read gallery originalScale");
+                        break;
+                    }
+                } else {
+                    item.originalScale = 1.0f;  // Migration: v2 items default to scale 1.0
                 }
                 if (!intfc->ReadRecordData(item.addedTimestamp)) {
                     spdlog::error("SaveGameDataManager: Failed to read gallery timestamp");

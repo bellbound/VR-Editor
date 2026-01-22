@@ -46,9 +46,11 @@ RE::TESObjectREFR* GalleryPlacementUtil::PlaceInFrontOfPlayer(const GalleryItem&
     // Forward vector in Skyrim's coordinate system (Z is up)
     RE::NiPoint3 forward(std::sin(yaw), std::cos(yaw), 0.0f);
 
-    // Calculate AABB-based offset to prevent large objects from swallowing player
-    float aabbOffset = CalculateAABBOffset(boundObj);
-    float totalDistance = BASE_SPAWN_DISTANCE + aabbOffset;
+    // Spawn at fixed distance in front of player
+    // AABB offset disabled - objects can be repositioned after spawning
+    // float aabbOffset = CalculateAABBOffset(boundObj);
+    // float totalDistance = BASE_SPAWN_DISTANCE + aabbOffset;
+    float totalDistance = BASE_SPAWN_DISTANCE;
 
     RE::NiPoint3 spawnPos = playerPos + (forward * totalDistance);
 
@@ -62,12 +64,24 @@ RE::TESObjectREFR* GalleryPlacementUtil::PlaceInFrontOfPlayer(const GalleryItem&
 
     // Set the actual position
     newRef->SetPosition(spawnPos);
+
+    // Reset rotation to default (0, 0, 0) - objects can spawn with weird orientations otherwise
+    newRef->SetAngleX(0.0f);
+    newRef->SetAngleY(0.0f);
+    newRef->SetAngleZ(0.0f);
+
+    // Apply the original scale from when the object was saved to gallery
+    if (item.originalScale > 0.0f && item.originalScale != 1.0f) {
+        // refScale is stored as percentage (1.0 = 100%)
+        newRef->GetReferenceRuntimeData().refScale = static_cast<uint16_t>(item.originalScale * 100.0f);
+    }
+
     newRef->Update3DPosition(true);
 
     spdlog::info("GalleryPlacementUtil::PlaceInFrontOfPlayer - placed '{}' at ({:.1f}, {:.1f}, {:.1f}), "
-        "baseDistance: {:.1f}, aabbOffset: {:.1f}, totalDistance: {:.1f}",
+        "distance: {:.1f}, scale: {:.2f}",
         item.displayName, spawnPos.x, spawnPos.y, spawnPos.z,
-        BASE_SPAWN_DISTANCE, aabbOffset, totalDistance);
+        totalDistance, item.originalScale);
 
     return newRef;
 }
