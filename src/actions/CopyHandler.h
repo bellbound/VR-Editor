@@ -12,6 +12,8 @@
 #include <RE/T/TESDataHandler.h>
 #include <RE/T/TESObjectREFR.h>
 #include <RE/T/TESBoundObject.h>
+#include <RE/T/TESFullName.h>
+#include <RE/D/DebugNotification.h>
 #include <vector>
 
 namespace Actions {
@@ -130,6 +132,16 @@ public:
 
             spdlog::info("CopyHandler: Created copy {:08X} of {:08X} at ({:.1f}, {:.1f}, {:.1f})",
                 copy.createdFormId, info.formId, position.x, position.y, position.z);
+
+            // Debug notification with object name
+            std::string objName = "object";
+            if (auto* fullName = baseObj->As<RE::TESFullName>()) {
+                if (const char* name = fullName->GetFullName(); name && name[0] != '\0') {
+                    objName = name;
+                }
+            }
+            std::string notification = "Copied " + objName;
+            RE::DebugNotification(notification.c_str());
         }
 
         if (copiedObjects.empty()) {

@@ -83,6 +83,10 @@ RE::TESObjectREFR* GalleryPlacementUtil::PlaceInFrontOfPlayer(const GalleryItem&
         item.displayName, spawnPos.x, spawnPos.y, spawnPos.z,
         totalDistance, item.originalScale);
 
+    // Debug notification
+    std::string notification = "Spawned " + item.displayName;
+    RE::DebugNotification(notification.c_str());
+
     return newRef;
 }
 
