@@ -25,9 +25,10 @@ namespace {
             case RE::COL_LAYER::kDebrisLarge:       // Large debris
             case RE::COL_LAYER::kTransparentSmallAnim: // Animated thin objects
             case RE::COL_LAYER::kClutterLarge:      // Large clutter objects
+            case RE::COL_LAYER::kTerrain:           // Terrain objects
+            case RE::COL_LAYER::kGround:            // Ground objects
                 return true;
             // Explicitly NOT selectable:
-            // - kTerrain, kGround: Would block most rays, not useful to "select"
             // - kWater, kTrigger, kTrap: Special purpose layers
             // Note: kActor/kCharController are handled separately via IsNPCSelectableLayer
             default:

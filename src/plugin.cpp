@@ -67,21 +67,14 @@ public:
 					cell->GetFormEditorID() ? cell->GetFormEditorID() : "unnamed",
 					cell->GetFormID());
 
-				// Delete created objects from previous cell (if different)
-				auto* tracker = Persistence::CreatedObjectTracker::GetSingleton();
-				if (!m_currentCellFormKey.empty() && m_currentCellFormKey != newCellFormKey) {
-					spdlog::info("CellEventSink: Deleting created objects from previous cell {}", m_currentCellFormKey);
-					tracker->DeleteForCell(m_currentCellFormKey);
-				}
-
 				// Update current cell
 				m_currentCellFormKey = newCellFormKey;
 
-				// Spawn added objects for this cell (from INI files)
-				Persistence::AddedObjectsSpawner::GetSingleton()->OnCellEnter(cell);
-
-				// Spawn session-created objects for this cell (from tracker)
-				tracker->SpawnForCell(newCellFormKey, cell);
+				// NOTE: With forcePersist=true, the game handles object persistence.
+				// We no longer need to delete/spawn objects on cell transitions.
+				// Keeping tracker reference for potential future use.
+				// auto* tracker = Persistence::CreatedObjectTracker::GetSingleton();
+				(void)Persistence::CreatedObjectTracker::GetSingleton();  // Suppress unused warning
 			}
 		} else {
 			// Player detached from a cell

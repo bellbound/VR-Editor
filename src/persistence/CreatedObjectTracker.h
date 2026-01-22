@@ -9,8 +9,7 @@
 namespace Persistence {
 
 // Data stored for each created object
-// Note: We store base form ID and transform, NOT the ref ID
-// because refs are deleted on save and respawned dynamically
+// Objects are created with forcePersist=true so the game handles save/load
 struct TrackedCreatedObject {
     RE::FormID baseFormId = 0;        // Base object for spawning
     std::string cellFormKey;          // Which cell it belongs to
@@ -27,24 +26,13 @@ struct TrackedCreatedObject {
     std::string GetUniqueKey() const;
 };
 
-// CreatedObjectTracker: Tracks all dynamically created objects for streaming
+// CreatedObjectTracker: Tracks dynamically created objects
 //
 // Purpose:
 // - Track objects created during session (copies, gallery spawns, INI spawns)
-// - Delete all tracked objects before game save (so they don't pollute save file)
-// - Respawn objects in player's current cell after save (prevent visual pop)
-// - Spawn/despawn objects on cell enter/leave
-//
-// Lifecycle:
-// - Objects are added when created (CopyHandler, Gallery, AddedObjectsSpawner)
-// - Objects are removed when deleted (DeleteHandler)
-// - On pre-save: All objects deleted from world
-// - On post-save: Objects in player's cell respawned
-// - On cell enter: Objects for that cell spawned
-// - On cell leave: Objects for that cell deleted
+// - Objects are created with forcePersist=true so the game handles save/load
 //
 // Note: This is separate from ChangedObjectRegistry which handles INI export.
-// This tracker handles the runtime spawning/despawning.
 class CreatedObjectTracker {
 public:
     static CreatedObjectTracker* GetSingleton();
@@ -65,13 +53,12 @@ public:
     // Check if an object at this position is already tracked
     bool IsTracked(const std::string& cellFormKey, const RE::NiPoint3& position) const;
 
-    // ========== Save Hooks ==========
+    // ========== Save Hooks (legacy, now no-ops) ==========
 
-    // Called before game save - deletes all objects from world
-    // Returns the player's current cell FormKey for post-save respawn
+    // No-op: game handles persistence via forcePersist=true
     std::string OnPreSave();
 
-    // Called after game save - respawns objects in the specified cell
+    // No-op: game handles persistence via forcePersist=true
     void OnPostSave(const std::string& playerCellFormKey);
 
     // ========== Cell Events ==========

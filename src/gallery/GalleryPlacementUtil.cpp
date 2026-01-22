@@ -54,8 +54,8 @@ RE::TESObjectREFR* GalleryPlacementUtil::PlaceInFrontOfPlayer(const GalleryItem&
 
     RE::NiPoint3 spawnPos = playerPos + (forward * totalDistance);
 
-    // Place the object
-    auto newRefPtr = player->PlaceObjectAtMe(boundObj, false);
+    // Place the object (persist=true so game handles save/load)
+    auto newRefPtr = player->PlaceObjectAtMe(boundObj, true);
     RE::TESObjectREFR* newRef = newRefPtr.get();
     if (!newRef) {
         spdlog::error("GalleryPlacementUtil::PlaceInFrontOfPlayer - PlaceObjectAtMe failed");

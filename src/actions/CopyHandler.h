@@ -91,7 +91,7 @@ public:
                 nullptr,  // a_alreadyCreatedRef
                 nullptr,  // a_primitive
                 RE::ObjectRefHandle(),  // a_linkedRoomRefHandle
-                false,    // a_forcePersist - false so it saves with the cell
+                true,     // a_forcePersist - let game handle persistence
                 true      // a_arg11
             );
 

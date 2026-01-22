@@ -89,6 +89,20 @@ enum class VRAnchorType : uint32_t {
     _Unknown  = 0xFFFFFFFF
 };
 
+// Vertical start position for grid layouts
+enum class VerticalStart : uint32_t {
+    Top    = 0,    // First row at top (highest Z)
+    Bottom = 1,    // First row at bottom (lowest Z)
+    _Unknown = 0xFFFFFFFF
+};
+
+// Horizontal start position for grid layouts
+enum class HorizontalStart : uint32_t {
+    Left  = 0,    // First column at left (lowest X)
+    Right = 1,    // First column at right (highest X)
+    _Unknown = 0xFFFFFFFF
+};
+
 // =============================================================================
 // Event System
 // =============================================================================
@@ -129,6 +143,7 @@ struct RootConfig {
     uint64_t activationButtonMask;  // VR button mask for activation
     uint64_t grabButtonMask;        // VR button mask for grab
     float hoverThreshold;           // Distance for hover detection (exit uses 1.25x for hysteresis)
+    bool recenterOnShow;            // When true, local +Y points toward anchor's facing direction at show time
 
     static RootConfig Default(const char* id, const char* modId) {
         RootConfig c{};
@@ -139,7 +154,8 @@ struct RootConfig {
         c.eventCallback = nullptr;
         c.activationButtonMask = 0;
         c.grabButtonMask = 0;
-        c.hoverThreshold = 7.50f;
+        c.hoverThreshold = 4.5f;
+        c.recenterOnShow = false;
         return c;
     }
 };
@@ -180,22 +196,46 @@ struct RowConfig {
     }
 };
 
-struct ScrollingRowConfig {
-    uint32_t structSize;            // Must be sizeof(ScrollingRowConfig) - for ABI versioning
+// Configuration for column-major grid with horizontal scrolling
+// Items fill vertically first (top-to-bottom), then wrap to next column
+struct ColumnGridConfig {
+    uint32_t structSize;            // Must be sizeof(ColumnGridConfig) - for ABI versioning
     const char* id;                 // Required: unique identifier
-    float itemSpacing;              // Horizontal distance between columns
-    float rowSpacing;               // Vertical distance between rows (when numRows > 1)
-    uint32_t numRows;               // Number of rows (column-major ordering), default 1
+    float columnSpacing;            // Horizontal distance between columns
+    float rowSpacing;               // Vertical distance between rows
+    uint32_t numRows;               // Number of rows per column (items wrap to next column after this)
     float visibleWidth;             // Width of visible area in game units (default 50)
 
-    static ScrollingRowConfig Default(const char* id) {
-        ScrollingRowConfig c{};
-        c.structSize = sizeof(ScrollingRowConfig);
+    static ColumnGridConfig Default(const char* id) {
+        ColumnGridConfig c{};
+        c.structSize = sizeof(ColumnGridConfig);
         c.id = id;
-        c.itemSpacing = 15.0f;
+        c.columnSpacing = 15.0f;
         c.rowSpacing = 12.0f;
         c.numRows = 1;
         c.visibleWidth = 50.0f;
+        return c;
+    }
+};
+
+// Configuration for row-major grid with vertical scrolling
+// Items fill horizontally first (left-to-right), then wrap to next row
+struct RowGridConfig {
+    uint32_t structSize;            // Must be sizeof(RowGridConfig) - for ABI versioning
+    const char* id;                 // Required: unique identifier
+    float columnSpacing;            // Horizontal distance between columns
+    float rowSpacing;               // Vertical distance between rows
+    uint32_t numColumns;            // Number of columns per row (items wrap to next row after this)
+    float visibleHeight;            // Height of visible area in game units (default 50)
+
+    static RowGridConfig Default(const char* id) {
+        RowGridConfig c{};
+        c.structSize = sizeof(RowGridConfig);
+        c.id = id;
+        c.columnSpacing = 15.0f;
+        c.rowSpacing = 12.0f;
+        c.numColumns = 1;
+        c.visibleHeight = 50.0f;
         return c;
     }
 };
@@ -336,7 +376,7 @@ struct Element : Positionable {
     virtual float GetLabelTextScale() = 0;
     virtual void SetLabelTextVisible(bool visible) = 0;
     virtual bool IsLabelTextVisible() = 0;
-    // Offset from element center in local coordinates (default: {0, 0, -100} = below)
+    // Offset from element center in local coordinates (default: {0, 0, -10} = below)
     virtual void SetLabelOffset(float x, float y, float z) = 0;
     virtual void ClearLabelText() = 0;
 
@@ -401,7 +441,9 @@ struct Container : Positionable {
 // =============================================================================
 // ScrollableContainer - Container with scroll position control
 // =============================================================================
-// Used for containers that support scrolling (e.g., ScrollingRow).
+// Used for grid containers that support scrolling:
+// - ColumnGrid: Column-major fill (top-to-bottom), horizontal scrolling
+// - RowGrid: Row-major fill (left-to-right), vertical scrolling
 // Provides methods to query and control the scroll position.
 
 struct ScrollableContainer : Container {
@@ -421,9 +463,17 @@ struct ScrollableContainer : Container {
     // Reset scroll to the start position (equivalent to SetScrollPosition(0.0f))
     virtual void ResetScroll() = 0;
 
+    // === Origin (for grid layouts) ===
+    // Controls where the first item appears in the grid.
+    // - verticalStart: Top starts first row at highest Z, Bottom starts at lowest Z
+    // - horizontalStart: Left starts first column at lowest X, Right starts at highest X
+    // Note: Fill order and scroll direction are determined by container type:
+    // - CreateColumnGrid: column-major fill (top-to-bottom), horizontal scrolling
+    // - CreateRowGrid: row-major fill (left-to-right), vertical scrolling
+    virtual void SetOrigin(VerticalStart verticalStart, HorizontalStart horizontalStart) = 0;
+
     // === Reserved for future expansion ===
-    virtual void _scrollable_reserved1() {}
-    virtual void _scrollable_reserved2() {}
+    virtual void _scrollable_reserved1() {}  // Removed one reserved to make room for SetFillMode
     virtual void _scrollable_reserved3() {}
     virtual void _scrollable_reserved4() {}
 };
@@ -455,9 +505,14 @@ struct Root : Container {
     virtual void EndPositioning() = 0;
     virtual bool IsGrabbing() = 0;
 
+    // === Recenter on Show ===
+    // When enabled, local coordinates are aligned so +Y points in the anchor's
+    // facing direction at the moment SetVisible(true) is called.
+    // This makes SetLocalPosition(0, 60, 0) mean "60 units in front of where I was looking".
+    virtual void SetRecenterOnShow(bool enabled) = 0;
+    virtual bool GetRecenterOnShow() = 0;
+
     // === Reserved for future expansion ===
-    virtual void _root_reserved1() {}
-    virtual void _root_reserved2() {}
     virtual void _root_reserved3() {}
     virtual void _root_reserved4() {}
     virtual void _root_reserved5() {}
@@ -494,7 +549,12 @@ struct Interface001 {
     virtual Text* CreateText(const TextConfig& config) = 0;
     virtual Container* CreateScrollWheel(const ScrollWheelConfig& config) = 0;
     virtual Container* CreateRow(const RowConfig& config) = 0;
-    virtual ScrollableContainer* CreateScrollingRow(const ScrollingRowConfig& config) = 0;
+
+    // === Scrollable Grid Containers ===
+    // Column-major grid: items fill top-to-bottom, then next column. Scrolls horizontally.
+    virtual ScrollableContainer* CreateColumnGrid(const ColumnGridConfig& config) = 0;
+    // Row-major grid: items fill left-to-right, then next row. Scrolls vertically.
+    virtual ScrollableContainer* CreateRowGrid(const RowGridConfig& config) = 0;
 
     // === Tooltip Display ===
     // Shows a tooltip on the back of the specified VR hand.

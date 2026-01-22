@@ -80,6 +80,12 @@ void AddedObjectsSpawner::ResetSpawnTracking()
 
 void AddedObjectsSpawner::OnCellEnter(RE::TESObjectCELL* cell)
 {
+    // Objects are now spawned with forcePersist=true, so the game saves and
+    // restores them. We only need to spawn on first encounter, not on every
+    // cell enter. Skip spawning entirely - game handles persistence.
+    (void)cell;
+    return;
+
     if (!cell) {
         return;
     }
@@ -212,7 +218,7 @@ RE::TESObjectREFR* AddedObjectsSpawner::SpawnObject(const AddedObjectEntry& entr
         nullptr,  // a_alreadyCreatedRef
         nullptr,  // a_primitive
         {},       // a_linkedRoomRefHandle (empty)
-        false,    // a_forcePersist
+        true,     // a_forcePersist - let game handle persistence
         false     // a_arg11
     );
 
@@ -223,12 +229,17 @@ RE::TESObjectREFR* AddedObjectsSpawner::SpawnObject(const AddedObjectEntry& entr
         return nullptr;
     }
 
-    // Set scale if not 1.0
+    // Explicitly set position, orientation, and scale after creation
+    // Don't fully trust CreateReferenceAtLocation to set these correctly
+    ref->SetPosition(pos);
+    ref->SetAngle(rotRad);
     if (std::abs(entry.scale - 1.0f) > 0.001f) {
         ref->SetScale(entry.scale);
     }
+    ref->Update3DPosition(true);
 
-    // Enable the reference
+    // Disable/Enable cycle to ensure clean state and Havok sync
+    ref->Disable();
     ref->Enable(false);
 
     return ref;

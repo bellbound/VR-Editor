@@ -139,65 +139,17 @@ bool CreatedObjectTracker::IsTracked(const std::string& cellFormKey, const RE::N
 
 std::string CreatedObjectTracker::OnPreSave()
 {
-    spdlog::info("CreatedObjectTracker::OnPreSave - deleting all tracked objects from world...");
-
-    // Get player's current cell before we start deleting
-    std::string playerCellFormKey;
-    auto* player = RE::PlayerCharacter::GetSingleton();
-    if (player) {
-        auto* cell = player->GetParentCell();
-        if (cell) {
-            playerCellFormKey = FormKeyUtil::BuildFormKey(cell);
-        }
-    }
-
-    std::unique_lock lock(m_mutex);
-
-    size_t deletedCount = 0;
-    for (auto& [cellKey, objects] : m_objectsByCell) {
-        for (auto& obj : objects) {
-            // Safely resolve handle - returns null if ref was deleted by engine
-            auto refPtr = obj.currentRefHandle.get();
-            if (auto* ref = refPtr.get()) {
-                // Update stored transform from current state before deletion
-                obj.position = ref->GetPosition();
-                RE::NiPoint3 angleRad = ref->GetAngle();
-                obj.rotation = RE::NiPoint3(
-                    angleRad.x * RAD_TO_DEG,
-                    angleRad.y * RAD_TO_DEG,
-                    angleRad.z * RAD_TO_DEG
-                );
-                obj.scale = ref->GetScale();
-
-                DeleteObject(obj);
-                deletedCount++;
-            }
-        }
-    }
-
-    spdlog::info("CreatedObjectTracker::OnPreSave - deleted {} objects, player cell: {}",
-        deletedCount, playerCellFormKey);
-
-    return playerCellFormKey;
+    // No-op: Objects are created with forcePersist=true, so the game handles
+    // saving them. We don't need to delete before save anymore.
+    spdlog::trace("CreatedObjectTracker::OnPreSave - game handles persistence, nothing to do");
+    return "";
 }
 
-void CreatedObjectTracker::OnPostSave(const std::string& playerCellFormKey)
+void CreatedObjectTracker::OnPostSave(const std::string& /*playerCellFormKey*/)
 {
-    if (playerCellFormKey.empty()) {
-        spdlog::warn("CreatedObjectTracker::OnPostSave - no player cell, skipping respawn");
-        return;
-    }
-
-    spdlog::info("CreatedObjectTracker::OnPostSave - respawning objects in player cell {}", playerCellFormKey);
-
-    // Resolve the cell
-    RE::TESObjectCELL* cell = ResolveCellFromFormKey(playerCellFormKey);
-    if (!cell) {
-        spdlog::error("CreatedObjectTracker::OnPostSave - could not resolve cell {}", playerCellFormKey);
-        return;
-    }
-
-    SpawnForCell(playerCellFormKey, cell);
+    // No-op: Objects are created with forcePersist=true, so the game handles
+    // persistence. No need to respawn after save.
+    spdlog::trace("CreatedObjectTracker::OnPostSave - game handles persistence, nothing to do");
 }
 
 void CreatedObjectTracker::SpawnForCell(const std::string& cellFormKey, RE::TESObjectCELL* cell)
@@ -308,6 +260,9 @@ void CreatedObjectTracker::Clear()
     spdlog::info("CreatedObjectTracker::Clear - cleared {} tracked objects", count);
 }
 
+// NOTE: This method is currently dead code. With forcePersist=true, the game
+// handles object persistence and we no longer need to spawn objects manually.
+// Keeping for potential future use or if we need to revert to manual spawning.
 RE::TESObjectREFR* CreatedObjectTracker::SpawnObject(TrackedCreatedObject& obj, RE::TESObjectCELL* cell)
 {
     if (!cell) return nullptr;
@@ -354,7 +309,7 @@ RE::TESObjectREFR* CreatedObjectTracker::SpawnObject(TrackedCreatedObject& obj, 
         nullptr,  // a_alreadyCreatedRef
         nullptr,  // a_primitive
         {},       // a_linkedRoomRefHandle
-        false,    // a_forcePersist
+        true,     // a_forcePersist - let game handle persistence
         false     // a_arg11
     );
 
@@ -364,12 +319,17 @@ RE::TESObjectREFR* CreatedObjectTracker::SpawnObject(TrackedCreatedObject& obj, 
         return nullptr;
     }
 
-    // Set scale if not 1.0
+    // Explicitly set position, orientation, and scale after creation
+    // Don't fully trust CreateReferenceAtLocation to set these correctly
+    ref->SetPosition(obj.position);
+    ref->SetAngle(rotRad);
     if (std::abs(obj.scale - 1.0f) > 0.001f) {
         ref->SetScale(obj.scale);
     }
+    ref->Update3DPosition(true);
 
-    // Enable
+    // Disable/Enable cycle to ensure clean state and Havok sync
+    ref->Disable();
     ref->Enable(false);
 
     spdlog::trace("CreatedObjectTracker::SpawnObject - spawned {:08X} (base {:08X}) at ({:.1f}, {:.1f}, {:.1f})",
