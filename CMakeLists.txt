@@ -48,7 +48,11 @@ target_include_directories(
 	PRIVATE
 		${SIMPLEINI_INCLUDE_DIRS}
 		${CMAKE_SOURCE_DIR}/external
+		${CMAKE_SOURCE_DIR}/include
 )
+
+# Define export macro for DLL API
+target_compile_definitions(${PROJECT_NAME} PRIVATE IN_GAME_PATCHER_EXPORTS)
 
 # Generate PDB in Release builds
 if(MSVC)

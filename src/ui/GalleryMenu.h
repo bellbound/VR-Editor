@@ -125,7 +125,7 @@ public:
         // === Create Item Count Text ===
         P3DUI::TextConfig textConfig = P3DUI::TextConfig::Default("gallery_item_count_text");
         textConfig.text = L"";  // Initially empty
-        textConfig.scale = 2.5f;
+        textConfig.scale = 1.25f;
         textConfig.facingMode = P3DUI::FacingMode::YawOnly;
 
         m_itemCountText = m_api->CreateText(textConfig);

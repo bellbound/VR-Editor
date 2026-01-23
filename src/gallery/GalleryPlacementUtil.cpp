@@ -4,6 +4,7 @@
 #include <RE/P/PlayerCharacter.h>
 #include <RE/T/TESBoundObject.h>
 #include <RE/T/TESForm.h>
+#include <RE/M/Misc.h>
 #include <cmath>
 #include <algorithm>
 
@@ -66,9 +67,7 @@ RE::TESObjectREFR* GalleryPlacementUtil::PlaceInFrontOfPlayer(const GalleryItem&
     newRef->SetPosition(spawnPos);
 
     // Reset rotation to default (0, 0, 0) - objects can spawn with weird orientations otherwise
-    newRef->SetAngleX(0.0f);
-    newRef->SetAngleY(0.0f);
-    newRef->SetAngleZ(0.0f);
+    newRef->SetAngle(RE::NiPoint3(0.0f, 0.0f, 0.0f));
 
     // Apply the original scale from when the object was saved to gallery
     if (item.originalScale > 0.0f && item.originalScale != 1.0f) {

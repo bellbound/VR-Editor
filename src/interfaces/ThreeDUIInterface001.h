@@ -142,7 +142,7 @@ struct RootConfig {
     EventCallback eventCallback;    // Receives all events from this hierarchy
     uint64_t activationButtonMask;  // VR button mask for activation
     uint64_t grabButtonMask;        // VR button mask for grab
-    float hoverThreshold;           // Distance for hover detection (exit uses 1.25x for hysteresis)
+    float hoverThreshold;           // Distance for hover detection (exit uses 1.01x for hysteresis)
     bool recenterOnShow;            // When true, local +Y points toward anchor's facing direction at show time
 
     static RootConfig Default(const char* id, const char* modId) {
@@ -154,7 +154,7 @@ struct RootConfig {
         c.eventCallback = nullptr;
         c.activationButtonMask = 0;
         c.grabButtonMask = 0;
-        c.hoverThreshold = 4.5f;
+        c.hoverThreshold = 10.0f;
         c.recenterOnShow = false;
         return c;
     }
@@ -176,6 +176,24 @@ struct ScrollWheelConfig {
         c.itemSpacing = 8.0f;
         c.ringSpacing = 10.0f;
         c.firstRingSpacing = 15.0f;
+        return c;
+    }
+};
+
+struct WheelConfig {
+    uint32_t structSize;            // Must be sizeof(WheelConfig) - for ABI versioning
+    const char* id;                 // Required: unique identifier
+    float radius;                   // Maximum radius of the wheel layout
+    float itemSpacing;              // Target distance between items within a ring
+    float ringSpacing;              // Distance between concentric rings
+
+    static WheelConfig Default(const char* id) {
+        WheelConfig c{};
+        c.structSize = sizeof(WheelConfig);
+        c.id = id;
+        c.radius = 50.0f;
+        c.itemSpacing = 15.0f;
+        c.ringSpacing = 15.0f;
         return c;
     }
 };
@@ -548,6 +566,7 @@ struct Interface001 {
     virtual Element* CreateElement(const ElementConfig& config) = 0;
     virtual Text* CreateText(const TextConfig& config) = 0;
     virtual Container* CreateScrollWheel(const ScrollWheelConfig& config) = 0;
+    virtual Container* CreateWheel(const WheelConfig& config) = 0;
     virtual Container* CreateRow(const RowConfig& config) = 0;
 
     // === Scrollable Grid Containers ===
@@ -555,16 +574,6 @@ struct Interface001 {
     virtual ScrollableContainer* CreateColumnGrid(const ColumnGridConfig& config) = 0;
     // Row-major grid: items fill left-to-right, then next row. Scrolls vertically.
     virtual ScrollableContainer* CreateRowGrid(const RowGridConfig& config) = 0;
-
-    // === Tooltip Display ===
-    // Shows a tooltip on the back of the specified VR hand.
-    // id: unique identifier to prevent race conditions (e.g., element ID)
-    // text: the text to display (wide string for Unicode support)
-    virtual void ShowTooltip(bool isLeftHand, const char* id, const wchar_t* text) {}
-
-    // Hides the tooltip on the specified hand, but only if id matches current tooltip.
-    // This prevents a new hover from being hidden by an old unhover event.
-    virtual void HideTooltip(bool isLeftHand, const char* id) {}
 
     // === Input State Query ===
     // Returns true if a hand is currently hovering over any 3DUI element.

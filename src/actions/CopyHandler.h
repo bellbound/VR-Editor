@@ -13,7 +13,7 @@
 #include <RE/T/TESObjectREFR.h>
 #include <RE/T/TESBoundObject.h>
 #include <RE/T/TESFullName.h>
-#include <RE/D/DebugNotification.h>
+#include <RE/M/Misc.h>
 #include <vector>
 
 namespace Actions {

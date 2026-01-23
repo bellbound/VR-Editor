@@ -185,7 +185,7 @@ public:
         // === Create Selection Count Text ===
         P3DUI::TextConfig textConfig = P3DUI::TextConfig::Default("selection_count_text");
         textConfig.text = L"";  // Initially empty
-        textConfig.scale = 2.5f;
+        textConfig.scale = 1.25f;
         textConfig.facingMode = P3DUI::FacingMode::YawOnly;
 
         m_selectionCountText = m_api->CreateText(textConfig);
