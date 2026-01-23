@@ -35,15 +35,8 @@ void HandRotationTransformer::Update(float deltaTime)
     // This makes the control feel more intuitive (like steering a wheel)
     m_rawRotationDelta = InvertRotation(handDelta);
 
-    // Smooth the rotation using exponential interpolation
-    // This prevents jerky movement
-    if (deltaTime > 0.0f && deltaTime < 0.1f) {
-        float t = 1.0f - std::exp(-m_smoothingSpeed * deltaTime);
-        if (t < 0.0f) t = 0.0f;
-        if (t > 1.0f) t = 1.0f;
-
-        m_smoothedRotation = TransformSmoother::LerpRotation(m_smoothedRotation, m_rawRotationDelta, t);
-    }
+    // Apply rotation directly without smoothing (smoothing disabled)
+    m_smoothedRotation = m_rawRotationDelta;
 }
 
 void HandRotationTransformer::Finish()
