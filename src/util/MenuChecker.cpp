@@ -9,6 +9,7 @@ namespace MenuChecker
     static const std::unordered_set<std::string> gameStoppingMenus = {
         "BarterMenu",
         "Book Menu",
+        "CustomMenu",
         "Console",
         "Native UI Menu",
         "ContainerMenu",

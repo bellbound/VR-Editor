@@ -111,16 +111,6 @@ public:
             m_root->AddChild(m_galleryWheel);
         }
 
-        // === Create Tool Row (empty for now) ===
-        P3DUI::RowConfig toolRowConfig = P3DUI::RowConfig::Default("gallery_tool_row");
-        toolRowConfig.itemSpacing = 10.0f;
-        toolRowConfig.alignment = P3DUI::RowAlignment::Center;
-
-        m_toolRow = m_api->CreateRow(toolRowConfig);
-        if (m_toolRow) {
-            m_root->AddChild(m_toolRow);
-            m_toolRow->SetLocalPosition(0, 0, -10.5f);  // Position below the wheel
-        }
 
         // === Create Item Count Text ===
         P3DUI::TextConfig textConfig = P3DUI::TextConfig::Default("gallery_item_count_text");
@@ -131,7 +121,7 @@ public:
         m_itemCountText = m_api->CreateText(textConfig);
         if (m_itemCountText) {
             m_root->AddChild(m_itemCountText);
-            m_itemCountText->SetLocalPosition(0, 0, -18.0f);  // Position below tool row
+            m_itemCountText->SetLocalPosition(0, 0, -10.0f);  // Position below tool row
         }
 
         spdlog::info("GalleryMenu::SetupMenu - Setup complete");
