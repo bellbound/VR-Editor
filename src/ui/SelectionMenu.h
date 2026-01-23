@@ -161,10 +161,10 @@ public:
 
         // === Create Context Dependent ScrollWheel ===
         P3DUI::ScrollWheelConfig wheelConfig = P3DUI::ScrollWheelConfig::Default("context_dependent_wheel");
-        wheelConfig.radius = 50.0f;
-        wheelConfig.itemSpacing = 10.0f;
-        wheelConfig.ringSpacing = 8.0f; 
-        wheelConfig.firstRingSpacing = 15.0f;
+        wheelConfig.radius = 42.5f;
+        wheelConfig.itemSpacing = 8.5f;
+        wheelConfig.ringSpacing = 6.8f;
+        wheelConfig.firstRingSpacing = 12.75f;
 
         m_contextDependentWheel = m_api->CreateScrollWheel(wheelConfig);
         if (m_contextDependentWheel) {
@@ -173,13 +173,13 @@ public:
 
         // === Create Tool Row ===
         P3DUI::RowConfig toolRowConfig = P3DUI::RowConfig::Default("tool_row");
-        toolRowConfig.itemSpacing = 10.0f;
+        toolRowConfig.itemSpacing = 8.5f;
         toolRowConfig.alignment = P3DUI::RowAlignment::Center;
 
         m_toolRow = m_api->CreateRow(toolRowConfig);
         if (m_toolRow) {
             m_root->AddChild(m_toolRow);
-            m_toolRow->SetLocalPosition(0, 0, -10.5f);  // Position below the wheel
+            m_toolRow->SetLocalPosition(0, 0, -8.9f);  // Position below the wheel
         }
 
         // === Create Selection Count Text ===
@@ -191,7 +191,7 @@ public:
         m_selectionCountText = m_api->CreateText(textConfig);
         if (m_selectionCountText) {
             m_root->AddChild(m_selectionCountText);
-            m_selectionCountText->SetLocalPosition(0, 0, -18.0f);  // Position below tool row
+            m_selectionCountText->SetLocalPosition(0, 0, -15.3f);  // Position below tool row
         }
 
         spdlog::info("SelectionMenu::SetupMenu - Setup complete");
@@ -493,6 +493,15 @@ private:
         RE::NiPoint3 hmdWorld = hmd->world.translate;
         RE::NiPoint3 relativePos = handWorld - hmdWorld;
 
+        // Move 1.5 units closer to the player (HMD)
+        float distance = std::sqrt(relativePos.x * relativePos.x + relativePos.y * relativePos.y + relativePos.z * relativePos.z);
+        if (distance > 1.5f) {
+            float scale = (distance - 1.5f) / distance;
+            relativePos.x *= scale;
+            relativePos.y *= scale;
+            relativePos.z *= scale;
+        }
+
         // Set position relative to HMD
         m_root->SetLocalPosition(relativePos.x, relativePos.y, relativePos.z);
 
@@ -590,7 +599,7 @@ private:
         // Close handle (anchor) - central orb
         P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("close_handle");
         closeConfig.modelPath = "meshes\\3DUI\\orb.nif";
-        closeConfig.scale = 0.3f;
+        closeConfig.scale = 0.255f;
         closeConfig.facingMode = P3DUI::FacingMode::None;
         closeConfig.isAnchorHandle = true;
 
@@ -612,7 +621,7 @@ private:
         // Close handle (anchor) - always first
         P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("close_handle");
         closeConfig.modelPath = "meshes\\3DUI\\orb.nif";
-        closeConfig.scale = 0.3f;
+        closeConfig.scale = 0.255f;
         closeConfig.facingMode = P3DUI::FacingMode::None;
         closeConfig.isAnchorHandle = true;
 
@@ -625,7 +634,7 @@ private:
         P3DUI::ElementConfig snapConfig = P3DUI::ElementConfig::Default("action_snap");
         snapConfig.texturePath = "textures\\VRBuildMode\\down.dds";
         snapConfig.tooltip = L"Snap to Ground";
-        snapConfig.scale = 0.4f;
+        snapConfig.scale = 0.34f;
         snapConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* snapButton = m_api->CreateElement(snapConfig);
@@ -637,7 +646,7 @@ private:
         P3DUI::ElementConfig copyConfig = P3DUI::ElementConfig::Default("action_copy");
         copyConfig.texturePath = "textures\\VRBuildMode\\copy.dds";
         copyConfig.tooltip = L"Duplicate";
-        copyConfig.scale = 0.4f;
+        copyConfig.scale = 0.34f;
         copyConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* copyButton = m_api->CreateElement(copyConfig);
@@ -649,7 +658,7 @@ private:
         P3DUI::ElementConfig deleteConfig = P3DUI::ElementConfig::Default("action_delete");
         deleteConfig.texturePath = "textures\\VRBuildMode\\trash.dds";
         deleteConfig.tooltip = L"Delete";
-        deleteConfig.scale = 0.4f;
+        deleteConfig.scale = 0.34f;
         deleteConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* deleteButton = m_api->CreateElement(deleteConfig);
@@ -661,7 +670,7 @@ private:
         P3DUI::ElementConfig resetRotConfig = P3DUI::ElementConfig::Default("action_reset_rotation");
         resetRotConfig.texturePath = "textures\\VRBuildMode\\reset-rotation.dds";
         resetRotConfig.tooltip = L"Reset Rotation";
-        resetRotConfig.scale = 0.4f;
+        resetRotConfig.scale = 0.34f;
         resetRotConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* resetRotButton = m_api->CreateElement(resetRotConfig);
@@ -684,7 +693,7 @@ private:
                 ? "textures\\VRBuildMode\\save_highlight.dds"
                 : "textures\\VRBuildMode\\save.dds";
             galleryActionConfig.tooltip = isInGallery ? L"Remove from Gallery" : L"Save to Gallery";
-            galleryActionConfig.scale = 0.4f;
+            galleryActionConfig.scale = 0.34f;
             galleryActionConfig.facingMode = P3DUI::FacingMode::None;
 
             m_saveToGalleryButton = m_api->CreateElement(galleryActionConfig);
@@ -720,7 +729,7 @@ private:
         P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("tool_close");
         closeConfig.texturePath = "textures\\VRBuildMode\\close.dds";
         closeConfig.tooltip = L"Exit Edit Mode";
-        closeConfig.scale = 0.3f;
+        closeConfig.scale = 0.255f;
         closeConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* closeButton = m_api->CreateElement(closeConfig);
@@ -736,7 +745,7 @@ private:
             P3DUI::ElementConfig galleryConfig = P3DUI::ElementConfig::Default("tool_gallery");
             galleryConfig.texturePath = "textures\\VRBuildMode\\gallery.dds";
             galleryConfig.tooltip = L"Open Gallery";
-            galleryConfig.scale = 0.3f;
+            galleryConfig.scale = 0.255f;
             galleryConfig.facingMode = P3DUI::FacingMode::None;
 
             m_galleryButton = m_api->CreateElement(galleryConfig);
@@ -749,7 +758,7 @@ private:
         P3DUI::ElementConfig undoConfig = P3DUI::ElementConfig::Default("tool_undo");
         undoConfig.texturePath = "textures\\VRBuildMode\\undo.dds";
         undoConfig.tooltip = L"Undo";
-        undoConfig.scale = 0.3f;
+        undoConfig.scale = 0.255f;
         undoConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* undoButton = m_api->CreateElement(undoConfig);
@@ -761,7 +770,7 @@ private:
         P3DUI::ElementConfig redoConfig = P3DUI::ElementConfig::Default("tool_redo");
         redoConfig.texturePath = "textures\\VRBuildMode\\redo.dds";
         redoConfig.tooltip = L"Redo";
-        redoConfig.scale = 0.3f;
+        redoConfig.scale = 0.255f;
         redoConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* redoButton = m_api->CreateElement(redoConfig);
@@ -776,7 +785,7 @@ private:
             ? "textures\\VRBuildMode\\group-move_highlight.dds"
             : "textures\\VRBuildMode\\group-move.dds";
         groupMoveConfig.tooltip = groupMoveEnabled ? L"Group Move: ON" : L"Group Move: OFF";
-        groupMoveConfig.scale = 0.3f;
+        groupMoveConfig.scale = 0.255f;
         groupMoveConfig.facingMode = P3DUI::FacingMode::None;
 
         m_groupMoveButton = m_api->CreateElement(groupMoveConfig);
