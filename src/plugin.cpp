@@ -111,6 +111,10 @@ private:
 // Flag to track if input systems have been initialized
 static bool g_inputSystemsInitialized = false;
 
+// Flag to track if 3DUI is missing (set at DataLoaded, used for deferred notification)
+static bool g_3DUIMissing = false;
+static bool g_3DUIMissingNotificationShown = false;
+
 // Initialize input-related systems. Called on first game load/new game.
 // Deferred from DataLoaded to allow 3DUI to register its VR input callbacks first.
 void InitializeInputSystems()
@@ -187,6 +191,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 					p3dui->GetInterfaceVersion(), p3dui->GetBuildNumber());
 			} else {
 				spdlog::warn("3DUI interface not available - 3DUI.dll may not be installed");
+				g_3DUIMissing = true;
 			}
 		}
 
@@ -257,6 +262,13 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 			spdlog::warn("Displayed user notification: SkyrimVRTools missing");
 		}
 
+		// Notify user if 3DUI is missing (deferred from DataLoaded, only show once per session)
+		if (g_3DUIMissing && !g_3DUIMissingNotificationShown) {
+			RE::DebugNotification("VR Build Mode: Requirement 3DUI is missing, disabling mod functionality");
+			spdlog::warn("Displayed user notification: 3DUI missing");
+			g_3DUIMissingNotificationShown = true;
+		}
+
 		// TEST: Spawn 100 temporary + 100 non-temporary refs to test save behavior
 		//Test::SaveFileTestManager::GetSingleton()->Initialize();
 		//Test::SaveFileTestManager::GetSingleton()->StartSpawning();
@@ -273,6 +285,13 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 		if (InputManager::GetSingleton()->IsSkyrimVRToolsMissing()) {
 			RE::DebugNotification("InGamePatcher VR: SkyrimVRTools not found - VR interactions disabled");
 			spdlog::warn("Displayed user notification: SkyrimVRTools missing");
+		}
+
+		// Notify user if 3DUI is missing (deferred from DataLoaded, only show once per session)
+		if (g_3DUIMissing && !g_3DUIMissingNotificationShown) {
+			RE::DebugNotification("VR Build Mode: Requirement 3DUI is missing, disabling mod functionality");
+			spdlog::warn("Displayed user notification: 3DUI missing");
+			g_3DUIMissingNotificationShown = true;
 		}
 		break;
 	}
