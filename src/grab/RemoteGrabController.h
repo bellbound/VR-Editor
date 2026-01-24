@@ -126,7 +126,8 @@ private:
     void ApplyTransformToObject(RE::TESObjectREFR* ref, const RE::NiTransform& transform);
 
     // Update all objects based on current center position and rotation
-    void UpdateAllObjects(const RE::NiPoint3& centerPos, const RE::NiMatrix3& rotation);
+    // deltaTime is used for snap-to-grid motion smoothing
+    void UpdateAllObjects(const RE::NiPoint3& centerPos, const RE::NiMatrix3& rotation, float deltaTime);
 
     // Update ray visualization
     void UpdateRayVisualization();
@@ -183,6 +184,11 @@ private:
     // Transform smoother for center position interpolation
     TransformSmoother m_smoother;
 
+    // Second smoother for snap-to-grid mode - smooths transitions between grid cells
+    // This prevents jarring jumps when objects snap to new grid positions
+    TransformSmoother m_snapSmoother;
+    bool m_snapSmootherInitialized = false;  // Track if snap smoother needs initialization
+
     // Input callback IDs
     InputManager::CallbackId m_axisCallbackId = InputManager::InvalidCallbackId;
     InputManager::CallbackId m_bButtonCallbackId = InputManager::InvalidCallbackId;
@@ -221,10 +227,22 @@ private:
     // Persists across grabs, toggled via UI button
     static inline bool s_groupMoveEnabled = false;
 
+    // Snap to grid mode - when enabled, positions and rotations snap to a global grid
+    // Persists across grabs, toggled via UI button
+    static inline bool s_snapToGridEnabled = false;
+
+    // Grid size constants (in game units)
+    static constexpr float kPositionGridSize = 10.0f;      // Position snaps to 10-unit grid
+    static constexpr float kRotationGridDegrees = 15.0f;   // Rotation snaps to 15-degree increments
+
 public:
     // Toggle group move mode on/off
     static void SetGroupMoveEnabled(bool enabled) { s_groupMoveEnabled = enabled; }
     static bool IsGroupMoveEnabled() { return s_groupMoveEnabled; }
+
+    // Toggle snap to grid mode on/off
+    static void SetSnapToGridEnabled(bool enabled) { s_snapToGridEnabled = enabled; }
+    static bool IsSnapToGridEnabled() { return s_snapToGridEnabled; }
 
     // Check if an object is a clutter/physics-enabled moveable object
     // (plates, cups, books, etc. - not static architecture)

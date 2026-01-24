@@ -22,6 +22,23 @@ using Util::RotationMath::ExtractZRotation;
 using Util::RotationMath::EulerToMatrix;
 using Util::RotationMath::RotatePointAroundZ;
 
+// Snap a position to a global grid (world-aligned)
+inline RE::NiPoint3 SnapPositionToGrid(const RE::NiPoint3& pos, float gridSize)
+{
+    return RE::NiPoint3{
+        std::round(pos.x / gridSize) * gridSize,
+        std::round(pos.y / gridSize) * gridSize,
+        std::round(pos.z / gridSize) * gridSize
+    };
+}
+
+// Snap an angle (in radians) to a grid (specified in degrees)
+inline float SnapAngleToGrid(float angleRad, float gridDegrees)
+{
+    float gridRad = gridDegrees * (3.14159265f / 180.0f);
+    return std::round(angleRad / gridRad) * gridRad;
+}
+
 RemoteGrabController* RemoteGrabController::GetSingleton()
 {
     static RemoteGrabController instance;
@@ -416,6 +433,9 @@ void RemoteGrabController::OnEnter()
     m_leftHandStartStates.clear();
     m_leftHandUndoEntries.clear();
 
+    // Reset snap smoother state - will be initialized on first frame if snap mode is enabled
+    m_snapSmootherInitialized = false;
+
     m_isActive = true;
 
     // Show the ray
@@ -647,8 +667,8 @@ void RemoteGrabController::UpdateStandardMode(float deltaTime)
 
     RE::NiTransform smoothed = m_smoother.GetCurrent();
 
-    // Update all objects
-    UpdateAllObjects(smoothed.translate, smoothed.rotate);
+    // Update all objects (pass deltaTime for snap motion smoothing)
+    UpdateAllObjects(smoothed.translate, smoothed.rotate, deltaTime);
     m_centerPoint = smoothed.translate;
 }
 
@@ -734,10 +754,55 @@ void RemoteGrabController::ApplyTransformToObject(RE::TESObjectREFR* ref, const 
     PositioningUtil::ApplyTransformDuringGrab(ref, transform, true);
 }
 
-void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const RE::NiMatrix3& rotation)
+void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const RE::NiMatrix3& rotation, float deltaTime)
 {
     // Extract the smoothed Z angle from the rotation matrix
-    float smoothedAngle = ExtractZRotation(rotation);
+    float rawAngle = ExtractZRotation(rotation);
+
+    // Calculate snap targets (or use raw values if snap disabled)
+    float snapTargetAngle = s_snapToGridEnabled
+        ? SnapAngleToGrid(rawAngle, kRotationGridDegrees)
+        : rawAngle;
+
+    RE::NiPoint3 snapTargetCenter = s_snapToGridEnabled
+        ? SnapPositionToGrid(centerPos, kPositionGridSize)
+        : centerPos;
+
+    // Apply motion smoothing to snapped values to prevent jarring grid transitions
+    float smoothedAngle;
+    RE::NiPoint3 displayCenter;
+
+    if (s_snapToGridEnabled) {
+        // Initialize snap smoother if this is the first frame with snap enabled
+        if (!m_snapSmootherInitialized) {
+            RE::NiTransform initialSnap;
+            initialSnap.translate = snapTargetCenter;
+            initialSnap.rotate = PositioningUtil::RotationAroundZ(snapTargetAngle);
+            initialSnap.scale = 1.0f;
+            m_snapSmoother.SetCurrent(initialSnap);
+            m_snapSmootherInitialized = true;
+        }
+
+        // Set target and update snap smoother
+        RE::NiTransform snapTarget;
+        snapTarget.translate = snapTargetCenter;
+        snapTarget.rotate = PositioningUtil::RotationAroundZ(snapTargetAngle);
+        snapTarget.scale = 1.0f;
+
+        m_snapSmoother.SetSpeed(8.0f);  // Slightly slower than main smoother for visible transition
+        m_snapSmoother.SetTarget(snapTarget);
+        m_snapSmoother.Update(deltaTime);
+
+        // Use smoothed snap values
+        RE::NiTransform smoothedSnap = m_snapSmoother.GetCurrent();
+        displayCenter = smoothedSnap.translate;
+        smoothedAngle = ExtractZRotation(smoothedSnap.rotate);
+    } else {
+        // Snap disabled - use raw values, reset snap smoother state
+        smoothedAngle = snapTargetAngle;
+        displayCenter = snapTargetCenter;
+        m_snapSmootherInitialized = false;
+    }
 
     // Get total left-hand rotation: accumulated (from previous gestures) + current (if active)
     // This is the key to preventing rotation from snapping back on release
@@ -769,20 +834,20 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
         // so they don't clip through surfaces or behave unexpectedly
         bool shouldSnapToGround = m_groundSnapEnabled && !IsClutterOrPhysicsObject(obj.ref);
 
-        // Use centralized transform calculator
+        // Use centralized transform calculator with display (snapped+smoothed) values
         ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
-            obj, centerPos, smoothedAngle, shouldSnapToGround);
+            obj, displayCenter, smoothedAngle, shouldSnapToGround);
 
         // Store whether this object was ground-snapped for use in finalization
         obj.wasGroundSnapped = computed.groundSnapped;
 
         // Apply left-hand rotation if any (group rotation around center)
         if (hasLeftHandRotation) {
-            // Rotate position around group center
+            // Rotate position around group center (using display center)
             RE::NiPoint3 offset = {
-                computed.transform.translate.x - centerPos.x,
-                computed.transform.translate.y - centerPos.y,
-                computed.transform.translate.z - centerPos.z
+                computed.transform.translate.x - displayCenter.x,
+                computed.transform.translate.y - displayCenter.y,
+                computed.transform.translate.z - displayCenter.z
             };
             // Matrix * point multiplication
             RE::NiPoint3 rotatedOffset = {
@@ -791,9 +856,9 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
                 totalLeftHandRotation.entry[2][0] * offset.x + totalLeftHandRotation.entry[2][1] * offset.y + totalLeftHandRotation.entry[2][2] * offset.z
             };
             computed.transform.translate = {
-                centerPos.x + rotatedOffset.x,
-                centerPos.y + rotatedOffset.y,
-                centerPos.z + rotatedOffset.z
+                displayCenter.x + rotatedOffset.x,
+                displayCenter.y + rotatedOffset.y,
+                displayCenter.z + rotatedOffset.z
             };
 
             // Rotate object orientation

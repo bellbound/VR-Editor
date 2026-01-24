@@ -471,6 +471,12 @@ private:
             spdlog::info("SelectionMenu: Group Move toggled to {}", newState ? "ON" : "OFF");
             return;
         }
+        if (id == "tool_snap_to_grid") {
+            bool newState = !Grab::RemoteGrabController::IsSnapToGridEnabled();
+            Grab::RemoteGrabController::SetSnapToGridEnabled(newState);
+            spdlog::info("SelectionMenu: Snap to Grid toggled to {}", newState ? "ON" : "OFF");
+            return;
+        }
 
         spdlog::info("SelectionMenu: Unknown element '{}' selected, ignoring", id);
     }
@@ -724,6 +730,7 @@ private:
         m_toolRow->Clear();
         m_galleryButton = nullptr;
         m_groupMoveButton = nullptr;
+        m_snapToGridButton = nullptr;
 
         // Close button - exits edit mode
         P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("tool_close");
@@ -793,8 +800,23 @@ private:
             m_toolRow->AddChild(m_groupMoveButton);
         }
 
+        // Snap to Grid toggle button
+        bool snapToGridEnabled = Grab::RemoteGrabController::IsSnapToGridEnabled();
+        P3DUI::ElementConfig snapToGridConfig = P3DUI::ElementConfig::Default("tool_snap_to_grid");
+        snapToGridConfig.texturePath = snapToGridEnabled
+            ? "textures\\VRBuildMode\\snap-to-grid_highlight.dds"
+            : "textures\\VRBuildMode\\snap-to-grid.dds";
+        snapToGridConfig.tooltip = snapToGridEnabled ? L"Snap to Grid: ON" : L"Snap to Grid: OFF";
+        snapToGridConfig.scale = 0.255f;
+        snapToGridConfig.facingMode = P3DUI::FacingMode::None;
+
+        m_snapToGridButton = m_api->CreateElement(snapToGridConfig);
+        if (m_snapToGridButton) {
+            m_toolRow->AddChild(m_snapToGridButton);
+        }
+
         spdlog::info("SelectionMenu::PopulateToolRow - Added {} tool buttons",
-            hasGalleryItems ? 5 : 4);
+            hasGalleryItems ? 6 : 5);
     }
 
     P3DUI::Interface001* m_api = nullptr;
@@ -809,6 +831,7 @@ private:
 
     // Tool row toggle buttons
     P3DUI::Element* m_groupMoveButton = nullptr;
+    P3DUI::Element* m_snapToGridButton = nullptr;
 
     // Context menu state
     ContextMenuState m_contextMenuState = ContextMenuState::Hidden;

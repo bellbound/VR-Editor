@@ -109,12 +109,7 @@ public:
 
             // Apply the original object's scale to the copy
             if (originalScale != 1.0f) {
-                newRef->refScale = static_cast<std::uint16_t>(originalScale * 100.0f);
-                if (auto* node3D = newRef->Get3D()) {
-                    node3D->local.scale = originalScale;
-                    RE::NiUpdateData updateData;
-                    node3D->Update(updateData);
-                }
+                newRef->SetScale(originalScale);
                 spdlog::info("CopyHandler: Applied scale {:.2f} to copy {:08X}", originalScale, newRef->GetFormID());
             }
 
