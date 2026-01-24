@@ -634,7 +634,7 @@ private:
         P3DUI::ElementConfig snapConfig = P3DUI::ElementConfig::Default("action_snap");
         snapConfig.texturePath = "textures\\VRBuildMode\\down.dds";
         snapConfig.tooltip = L"Snap to Ground";
-        snapConfig.scale = 0.34f;
+        snapConfig.scale = 0.255f;
         snapConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* snapButton = m_api->CreateElement(snapConfig);
@@ -646,7 +646,7 @@ private:
         P3DUI::ElementConfig copyConfig = P3DUI::ElementConfig::Default("action_copy");
         copyConfig.texturePath = "textures\\VRBuildMode\\copy.dds";
         copyConfig.tooltip = L"Duplicate";
-        copyConfig.scale = 0.34f;
+        copyConfig.scale = 0.255f;
         copyConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* copyButton = m_api->CreateElement(copyConfig);
@@ -658,7 +658,7 @@ private:
         P3DUI::ElementConfig deleteConfig = P3DUI::ElementConfig::Default("action_delete");
         deleteConfig.texturePath = "textures\\VRBuildMode\\trash.dds";
         deleteConfig.tooltip = L"Delete";
-        deleteConfig.scale = 0.34f;
+        deleteConfig.scale = 0.255f;
         deleteConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* deleteButton = m_api->CreateElement(deleteConfig);
@@ -670,7 +670,7 @@ private:
         P3DUI::ElementConfig resetRotConfig = P3DUI::ElementConfig::Default("action_reset_rotation");
         resetRotConfig.texturePath = "textures\\VRBuildMode\\reset-rotation.dds";
         resetRotConfig.tooltip = L"Reset Rotation";
-        resetRotConfig.scale = 0.34f;
+        resetRotConfig.scale = 0.255f;
         resetRotConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* resetRotButton = m_api->CreateElement(resetRotConfig);
@@ -693,7 +693,7 @@ private:
                 ? "textures\\VRBuildMode\\save_highlight.dds"
                 : "textures\\VRBuildMode\\save.dds";
             galleryActionConfig.tooltip = isInGallery ? L"Remove from Gallery" : L"Save to Gallery";
-            galleryActionConfig.scale = 0.34f;
+            galleryActionConfig.scale = 0.255f;
             galleryActionConfig.facingMode = P3DUI::FacingMode::None;
 
             m_saveToGalleryButton = m_api->CreateElement(galleryActionConfig);

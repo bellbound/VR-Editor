@@ -75,9 +75,13 @@ public:
                 continue;
             }
 
-            // Get original transform
+            // Get original transform (including scale)
             RE::NiPoint3 position = info.ref->GetPosition();
             RE::NiPoint3 angle = info.ref->GetAngle();
+            float originalScale = 1.0f;
+            if (auto* node3D = info.ref->Get3D()) {
+                originalScale = node3D->world.scale;
+            }
 
             // Apply offset so copy doesn't overlap original
             // Offset along X-axis for visibility
@@ -103,13 +107,24 @@ public:
                 continue;
             }
 
+            // Apply the original object's scale to the copy
+            if (originalScale != 1.0f) {
+                newRef->refScale = static_cast<std::uint16_t>(originalScale * 100.0f);
+                if (auto* node3D = newRef->Get3D()) {
+                    node3D->local.scale = originalScale;
+                    RE::NiUpdateData updateData;
+                    node3D->Update(updateData);
+                }
+                spdlog::info("CopyHandler: Applied scale {:.2f} to copy {:08X}", originalScale, newRef->GetFormID());
+            }
+
             // Build transform for recording
             RE::NiTransform transform;
             if (auto* node = newRef->Get3D()) {
                 transform = node->world;
             } else {
                 transform.translate = position;
-                transform.scale = 1.0f;
+                transform.scale = originalScale;
             }
 
             // Register with ChangedObjectRegistry as a created object (for INI export)
