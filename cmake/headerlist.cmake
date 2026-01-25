@@ -8,7 +8,9 @@ set(headers ${headers}
     src/EditModeInputManager.h
     src/EditModeTransitioner.h
     src/EditModeStateManager.h
+    src/TutorialManager.h
     src/util/InputManager.h
+    src/util/MessageBoxUtil.h
     src/util/MenuChecker.h
     src/util/NotificationManager.h
     src/util/PositioningUtil.h

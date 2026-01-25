@@ -1,5 +1,6 @@
 #include "EditModeTransitioner.h"
 #include "EditModeManager.h"
+#include "TutorialManager.h"
 #include "FrameCallbackDispatcher.h"
 #include "util/Raycast.h"
 #include "util/VRNodes.h"
@@ -149,6 +150,8 @@ bool EditModeTransitioner::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
 
             // Toggle edit mode
             auto* editModeManager = EditModeManager::GetSingleton();
+            auto* tutorialManager = TutorialManager::GetSingleton();
+
             if (editModeManager->IsInEditMode()) {
                 spdlog::info("EditModeTransitioner: Exiting edit mode");
 
@@ -163,15 +166,27 @@ bool EditModeTransitioner::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
 
                 editModeManager->Exit();
             } else {
-                spdlog::info("EditModeTransitioner: Entering edit mode");
+                // Check if quick edit entry is enabled
+                if (!tutorialManager->IsQuickEditEnabled()) {
+                    spdlog::info("EditModeTransitioner: Quick edit disabled, ignoring");
+                    m_hasLastTrigger = false;
+                    return true;  // Consume input but don't enter edit mode
+                }
 
-                // Show user hint about menu access
-                RE::DebugNotification("Entered Edit mode, hold B to show menu");
+                spdlog::info("EditModeTransitioner: Entering edit mode via grab-grab");
 
                 editModeManager->Enter();
 
                 // Open the selection menu
                 SelectionMenu::GetSingleton()->OnEditModeEnter();
+
+                // Show tutorial on first use (this handles showing intro message
+                // and all subsequent tutorial flow via message boxes)
+                if (!tutorialManager->OnGrabGrabEditModeEnter()) {
+                    // Tutorial already shown, just show the normal notification
+                    RE::DebugNotification("Entered Edit mode, hold B to show menu");
+                }
+                // If tutorial was shown, it handles all messaging via message boxes
             }
 
             // Reset state after handling

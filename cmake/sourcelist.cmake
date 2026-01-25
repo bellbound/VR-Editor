@@ -6,7 +6,9 @@ set(sources ${sources}
     src/EditModeInputManager.cpp
     src/EditModeTransitioner.cpp
     src/EditModeStateManager.cpp
+    src/TutorialManager.cpp
     src/util/InputManager.cpp
+    src/util/MessageBoxUtil.cpp
     src/util/MenuChecker.cpp
     src/util/NotificationManager.cpp
     src/util/PositioningUtil.cpp
