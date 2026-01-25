@@ -133,12 +133,12 @@ bool EditModeStateManager::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
                             // Multi-select mode (A held): toggle add/remove
                             spdlog::info("EditModeStateManager: Quick click - multi-select toggle {:08X}",
                                 m_triggerPressHoverFormId);
-                            selectionState->ToggleSelection(m_triggerPressHoverTarget, m_triggerPressHitPoint);
+                            selectionState->ToggleSelection(m_triggerPressHoverTarget);
                         } else {
                             // Single-select mode (default): replace selection
                             spdlog::info("EditModeStateManager: Quick click - single-select {:08X}",
                                 m_triggerPressHoverFormId);
-                            selectionState->SetSingleSelection(m_triggerPressHoverTarget, m_triggerPressHitPoint);
+                            selectionState->SetSingleSelection(m_triggerPressHoverTarget);
                         }
                     } else {
                         spdlog::trace("EditModeStateManager: Quick click but no valid hover target");
@@ -214,16 +214,14 @@ bool EditModeStateManager::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
                 break;
 
             case EditModeState::Selecting:
-                // Record the currently hovered object and hit point - we'll use them on release or hold threshold
+                // Record the currently hovered object - we'll use it on release or hold threshold
                 if (auto* hoverManager = Selection::HoverStateManager::GetSingleton();
                     hoverManager->HasHoveredObject()) {
                     m_triggerPressHoverTarget = hoverManager->GetHoveredObject();
                     m_triggerPressHoverFormId = m_triggerPressHoverTarget->GetFormID();
-                    m_triggerPressHitPoint = hoverManager->GetHitPoint();
                 } else {
                     m_triggerPressHoverTarget = nullptr;
                     m_triggerPressHoverFormId = 0;
-                    m_triggerPressHitPoint = RE::NiPoint3{0, 0, 0};
                 }
                 break;
 
@@ -345,7 +343,7 @@ void EditModeStateManager::OnFrameUpdate(float deltaTime)
                         // Hovered object is not selected - single-select it
                         spdlog::info("EditModeStateManager: Hold threshold reached - single-select {:08X} and enter RemotePlacement",
                             m_triggerPressHoverFormId);
-                        selectionState->SetSingleSelection(m_triggerPressHoverTarget, m_triggerPressHitPoint);
+                        selectionState->SetSingleSelection(m_triggerPressHoverTarget);
                     }
 
                     // Enter remote placement mode

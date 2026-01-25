@@ -89,17 +89,40 @@ enum class VRAnchorType : uint32_t {
     _Unknown  = 0xFFFFFFFF
 };
 
-// Vertical start position for grid layouts
-enum class VerticalStart : uint32_t {
-    Top    = 0,    // First row at top (highest Z)
-    Bottom = 1,    // First row at bottom (lowest Z)
+// =============================================================================
+// Grid Layout Enums - Fill Direction and Origin (Anchor) Point
+// =============================================================================
+// These enums are DECOUPLED:
+// - Fill direction: Controls how items are ordered/indexed in the grid
+// - Origin: Controls where the grid's (0,0,0) point is relative to content
+
+// Vertical fill direction - how rows are ordered
+enum class VerticalFill : uint32_t {
+    TopToBottom = 0,    // Row 0 at top, subsequent rows go downward
+    BottomToTop = 1,    // Row 0 at bottom, subsequent rows go upward
     _Unknown = 0xFFFFFFFF
 };
 
-// Horizontal start position for grid layouts
-enum class HorizontalStart : uint32_t {
-    Left  = 0,    // First column at left (lowest X)
-    Right = 1,    // First column at right (highest X)
+// Horizontal fill direction - how columns are ordered
+enum class HorizontalFill : uint32_t {
+    LeftToRight = 0,    // Column 0 at left, subsequent columns go rightward
+    RightToLeft = 1,    // Column 0 at right, subsequent columns go leftward
+    _Unknown = 0xFFFFFFFF
+};
+
+// Vertical origin (anchor) position - where local (0,0,0) is vertically
+enum class VerticalOrigin : uint32_t {
+    Top    = 0,    // Grid's top edge is at Z=0
+    Center = 1,    // Grid's vertical center is at Z=0
+    Bottom = 2,    // Grid's bottom edge is at Z=0
+    _Unknown = 0xFFFFFFFF
+};
+
+// Horizontal origin (anchor) position - where local (0,0,0) is horizontally
+enum class HorizontalOrigin : uint32_t {
+    Left   = 0,    // Grid's left edge is at X=0
+    Center = 1,    // Grid's horizontal center is at X=0
+    Right  = 2,    // Grid's right edge is at X=0
     _Unknown = 0xFFFFFFFF
 };
 
@@ -481,17 +504,21 @@ struct ScrollableContainer : Container {
     // Reset scroll to the start position (equivalent to SetScrollPosition(0.0f))
     virtual void ResetScroll() = 0;
 
-    // === Origin (for grid layouts) ===
-    // Controls where the first item appears in the grid.
-    // - verticalStart: Top starts first row at highest Z, Bottom starts at lowest Z
-    // - horizontalStart: Left starts first column at lowest X, Right starts at highest X
-    // Note: Fill order and scroll direction are determined by container type:
-    // - CreateColumnGrid: column-major fill (top-to-bottom), horizontal scrolling
-    // - CreateRowGrid: row-major fill (left-to-right), vertical scrolling
-    virtual void SetOrigin(VerticalStart verticalStart, HorizontalStart horizontalStart) = 0;
+    // === Fill Direction (for grid layouts) ===
+    // Controls the order in which items are laid out.
+    // - verticalFill: TopToBottom fills rows downward, BottomToTop fills upward
+    // - horizontalFill: LeftToRight fills columns rightward, RightToLeft fills leftward
+    virtual void SetFillDirection(VerticalFill verticalFill, HorizontalFill horizontalFill) = 0;
+
+    // === Origin/Anchor Point (for grid layouts) ===
+    // Controls where the grid's local (0,0,0) point is relative to its content.
+    // This is INDEPENDENT from fill direction - you can fill top-to-bottom but
+    // anchor at the center, for example.
+    // - verticalOrigin: Top/Center/Bottom - which vertical edge/center is at Z=0
+    // - horizontalOrigin: Left/Center/Right - which horizontal edge/center is at X=0
+    virtual void SetOrigin(VerticalOrigin verticalOrigin, HorizontalOrigin horizontalOrigin) = 0;
 
     // === Reserved for future expansion ===
-    virtual void _scrollable_reserved1() {}  // Removed one reserved to make room for SetFillMode
     virtual void _scrollable_reserved3() {}
     virtual void _scrollable_reserved4() {}
 };
@@ -530,9 +557,14 @@ struct Root : Container {
     virtual void SetRecenterOnShow(bool enabled) = 0;
     virtual bool GetRecenterOnShow() = 0;
 
+    // === Tooltips ===
+    // Enable/disable tooltip display when hovering elements in this root (default: true)
+    // Tooltips appear on the back of the VR hand when hovering interactive elements.
+    // Disabling is useful for menus where tooltips would be redundant or distracting.
+    virtual void SetTooltipsEnabled(bool enabled) = 0;
+    virtual bool GetTooltipsEnabled() = 0;
+
     // === Reserved for future expansion ===
-    virtual void _root_reserved3() {}
-    virtual void _root_reserved4() {}
     virtual void _root_reserved5() {}
     virtual void _root_reserved6() {}
     virtual void _root_reserved7() {}

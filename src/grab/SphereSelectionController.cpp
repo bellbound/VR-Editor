@@ -333,7 +333,7 @@ void SphereSelectionController::CreateSphereVisual()
 
     // Create sphere element
     P3DUI::ElementConfig elemCfg = P3DUI::ElementConfig::Default("sphere");
-    elemCfg.modelPath = "meshes\\vrik\\sphere.nif";
+    elemCfg.modelPath = "meshes\\3DUI\\unit-sphere.nif";
     // Scale to match our radius (sphere mesh has ~10 unit radius)
     elemCfg.scale = m_radius / 10.0f;
     elemCfg.facingMode = P3DUI::FacingMode::None;
