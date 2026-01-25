@@ -451,8 +451,9 @@ private:
             return;
         }
         if (id == "tool_gallery") {
-            spdlog::info("SelectionMenu: Gallery tool selected - opening GalleryMenu");
-            GalleryMenu::GetSingleton()->Show();
+            spdlog::info("SelectionMenu: Gallery tool selected - opening GalleryMenu at {} hand",
+                m_menuOpenedByLeftHand ? "left" : "right");
+            GalleryMenu::GetSingleton()->Show(m_menuOpenedByLeftHand);
             return;
         }
         if (id == "tool_undo") {

@@ -15,6 +15,7 @@
 #include "../persistence/FormKeyUtil.h"
 #include "../util/UUID.h"
 #include "openvr.h"
+#include "../EditModeInputManager.h"
 
 // GalleryMenu: Standalone 3D menu for browsing and placing gallery items
 // Separate from SelectionMenu with its own m_root
@@ -50,6 +51,10 @@ public:
 
     void Shutdown()
     {
+        // Clean up trigger callback
+        UnregisterTriggerCallback();
+        m_isPositioning = false;
+
         if (m_root) {
             m_root->SetVisible(false);
         }
@@ -59,6 +64,15 @@ public:
     // Called by EditModeTransitioner when exiting edit mode
     void OnEditModeExit()
     {
+        // Clean up positioning state if still positioning
+        if (m_isPositioning) {
+            if (m_root) {
+                m_root->EndPositioning();
+            }
+            m_isPositioning = false;
+            UnregisterTriggerCallback();
+        }
+
         if (m_root && m_root->IsVisible()) {
             m_root->SetVisible(false);
             spdlog::info("GalleryMenu::OnEditModeExit - Menu hidden");
@@ -128,7 +142,7 @@ public:
         return true;
     }
 
-    void Show()
+    void Show(bool isLeftHand)
     {
         if (!m_initialized) {
             // Try to initialize if not already
@@ -144,7 +158,12 @@ public:
             return;
         }
 
-        spdlog::info("GalleryMenu::Show - Opening menu");
+        spdlog::info("GalleryMenu::Show - Opening menu at {} hand for positioning",
+            isLeftHand ? "left" : "right");
+
+        // Track which hand is positioning
+        m_positioningHand = isLeftHand;
+        m_isPositioning = true;
 
         // Populate gallery wheel with current gallery contents (snapshot)
         PopulateGalleryWheel();
@@ -158,7 +177,13 @@ public:
         // Show menu
         m_root->SetVisible(true);
 
-        spdlog::info("GalleryMenu::Show - Menu opened");
+        // Start positioning - attach menu to the hand that opened it
+        m_root->StartPositioning(isLeftHand);
+
+        // Register trigger callback to place the gallery
+        RegisterTriggerCallback();
+
+        spdlog::info("GalleryMenu::Show - Menu opened, awaiting trigger press to place");
     }
 
     // Close the gallery menu - does NOT exit edit mode
@@ -166,6 +191,13 @@ public:
     {
         if (!m_root || !m_root->IsVisible()) {
             return;
+        }
+
+        // Clean up positioning state if still positioning
+        if (m_isPositioning) {
+            m_root->EndPositioning();
+            m_isPositioning = false;
+            UnregisterTriggerCallback();
         }
 
         // Hide menu
@@ -388,11 +420,79 @@ private:
         spdlog::info("GalleryMenu::PopulateToolRow - Tool row is empty");
     }
 
+    // Register trigger callback to detect placement
+    void RegisterTriggerCallback()
+    {
+        auto* editModeInput = EditModeInputManager::GetSingleton();
+        if (!editModeInput->IsInitialized()) {
+            spdlog::error("GalleryMenu::RegisterTriggerCallback - EditModeInputManager not initialized!");
+            return;
+        }
+
+        m_triggerCallbackId = editModeInput->AddVrButtonCallback(
+            vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger),
+            [this](bool isLeft, bool isReleased, vr::EVRButtonId buttonId) {
+                return this->OnTriggerPressed(isLeft, isReleased);
+            }
+        );
+        spdlog::info("GalleryMenu::RegisterTriggerCallback - Trigger callback registered with ID {}",
+            m_triggerCallbackId);
+    }
+
+    // Unregister trigger callback
+    void UnregisterTriggerCallback()
+    {
+        if (m_triggerCallbackId != EditModeInputManager::InvalidCallbackId) {
+            EditModeInputManager::GetSingleton()->RemoveVrButtonCallback(m_triggerCallbackId);
+            m_triggerCallbackId = EditModeInputManager::InvalidCallbackId;
+            spdlog::info("GalleryMenu::UnregisterTriggerCallback - Trigger callback unregistered");
+        }
+    }
+
+    // Handle trigger press for placement
+    bool OnTriggerPressed(bool isLeft, bool isReleased)
+    {
+        // Only handle if we're in positioning mode
+        if (!m_isPositioning) {
+            return false;  // Don't consume - let other handlers process
+        }
+
+        // Only respond to the hand that's positioning the menu
+        if (isLeft != m_positioningHand) {
+            return false;  // Different hand, don't consume
+        }
+
+        // Only respond to press (not release)
+        if (isReleased) {
+            return false;  // Don't consume release
+        }
+
+        spdlog::info("GalleryMenu::OnTriggerPressed - Placing gallery at current position");
+
+        // End positioning - fix menu at current world position
+        if (m_root) {
+            m_root->EndPositioning();
+        }
+
+        // Clear positioning state
+        m_isPositioning = false;
+
+        // Unregister the callback - we're done positioning
+        UnregisterTriggerCallback();
+
+        return true;  // Consume the input
+    }
+
     P3DUI::Interface001* m_api = nullptr;
     P3DUI::Root* m_root = nullptr;
     P3DUI::Container* m_galleryWheel = nullptr;
     P3DUI::Container* m_toolRow = nullptr;
     P3DUI::Text* m_itemCountText = nullptr;
+
+    // Positioning state
+    bool m_positioningHand = false;  // Which hand is positioning (true = left)
+    bool m_isPositioning = false;    // Are we currently in positioning mode?
+    EditModeInputManager::CallbackId m_triggerCallbackId = EditModeInputManager::InvalidCallbackId;
 
     bool m_initialized = false;
 };
