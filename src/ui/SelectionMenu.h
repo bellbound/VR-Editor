@@ -162,9 +162,9 @@ public:
         // === Create Context Dependent ScrollWheel ===
         P3DUI::ScrollWheelConfig wheelConfig = P3DUI::ScrollWheelConfig::Default("context_dependent_wheel");
         wheelConfig.radius = 42.5f;
-        wheelConfig.itemSpacing = 8.5f;
+        wheelConfig.itemSpacing = 7.0f;
         wheelConfig.ringSpacing = 6.8f;
-        wheelConfig.firstRingSpacing = 12.75f;
+        wheelConfig.firstRingSpacing = 10.0f;
 
         m_contextDependentWheel = m_api->CreateScrollWheel(wheelConfig);
         if (m_contextDependentWheel) {
@@ -173,7 +173,7 @@ public:
 
         // === Create Tool Row ===
         P3DUI::RowConfig toolRowConfig = P3DUI::RowConfig::Default("tool_row");
-        toolRowConfig.itemSpacing = 8.5f;
+        toolRowConfig.itemSpacing = 7.0f;
         toolRowConfig.alignment = P3DUI::RowAlignment::Center;
 
         m_toolRow = m_api->CreateRow(toolRowConfig);
