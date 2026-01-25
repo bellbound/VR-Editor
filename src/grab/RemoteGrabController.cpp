@@ -789,7 +789,7 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
         snapTarget.rotate = PositioningUtil::RotationAroundZ(snapTargetAngle);
         snapTarget.scale = 1.0f;
 
-        m_snapSmoother.SetSpeed(8.0f);  // Slightly slower than main smoother for visible transition
+        m_snapSmoother.SetSpeed(14.0f); 
         m_snapSmoother.SetTarget(snapTarget);
         m_snapSmoother.Update(deltaTime);
 
