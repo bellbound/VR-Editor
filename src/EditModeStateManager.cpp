@@ -1,8 +1,10 @@
 #include "EditModeStateManager.h"
 #include "grab/RemoteGrabController.h"
 #include "grab/RemoteSelectionController.h"
+#include "grab/SphereSelectionController.h"
 #include "selection/SelectionState.h"
 #include "selection/HoverStateManager.h"
+#include "selection/SphereHoverStateManager.h"
 #include "visuals/ObjectHighlighter.h"
 #include "FrameCallbackDispatcher.h"
 #include "interfaces/ThreeDUIInterface001.h"
@@ -48,6 +50,14 @@ void EditModeStateManager::Initialize()
         }
     );
 
+    // Register for joystick click on right controller (toggle selection modes)
+    m_joystickCallbackId = EditModeInputManager::GetSingleton()->AddVrButtonCallback(
+        vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Touchpad),
+        [this](bool isLeft, bool isReleased, vr::EVRButtonId buttonId) {
+            return this->OnJoystickClicked(isLeft, isReleased, buttonId);
+        }
+    );
+
     m_initialized = true;
     spdlog::info("EditModeStateManager initialized");
 }
@@ -78,6 +88,10 @@ void EditModeStateManager::Shutdown()
     if (m_gripCallbackId != EditModeInputManager::InvalidCallbackId) {
         EditModeInputManager::GetSingleton()->RemoveVrButtonCallback(m_gripCallbackId);
         m_gripCallbackId = EditModeInputManager::InvalidCallbackId;
+    }
+    if (m_joystickCallbackId != EditModeInputManager::InvalidCallbackId) {
+        EditModeInputManager::GetSingleton()->RemoveVrButtonCallback(m_joystickCallbackId);
+        m_joystickCallbackId = EditModeInputManager::InvalidCallbackId;
     }
 
     m_initialized = false;
@@ -119,12 +133,12 @@ bool EditModeStateManager::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
                             // Multi-select mode (A held): toggle add/remove
                             spdlog::info("EditModeStateManager: Quick click - multi-select toggle {:08X}",
                                 m_triggerPressHoverFormId);
-                            selectionState->ToggleSelection(m_triggerPressHoverTarget);
+                            selectionState->ToggleSelection(m_triggerPressHoverTarget, m_triggerPressHitPoint);
                         } else {
                             // Single-select mode (default): replace selection
                             spdlog::info("EditModeStateManager: Quick click - single-select {:08X}",
                                 m_triggerPressHoverFormId);
-                            selectionState->SetSingleSelection(m_triggerPressHoverTarget);
+                            selectionState->SetSingleSelection(m_triggerPressHoverTarget, m_triggerPressHitPoint);
                         }
                     } else {
                         spdlog::trace("EditModeStateManager: Quick click but no valid hover target");
@@ -132,13 +146,52 @@ bool EditModeStateManager::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
                 }
                 break;
 
+            case EditModeState::SphereSelecting:
+                // Quick click in sphere mode -> select all objects in sphere
+                if (m_triggerHoldTime < kRemotePlacementHoldTime) {
+                    auto* sphereHoverManager = Selection::SphereHoverStateManager::GetSingleton();
+                    if (sphereHoverManager->HasHoveredObjects()) {
+                        auto* selectionState = Selection::SelectionState::GetSingleton();
+                        const auto& hoveredObjects = sphereHoverManager->GetHoveredObjects();
+
+                        if (m_aButtonHeld) {
+                            // Multi-select mode: add all to selection
+                            spdlog::info("EditModeStateManager: Sphere quick click - adding {} objects to selection",
+                                hoveredObjects.size());
+                            for (auto* ref : hoveredObjects) {
+                                if (ref && !selectionState->IsSelected(ref)) {
+                                    selectionState->AddToSelection(ref);
+                                }
+                            }
+                        } else {
+                            // Single-select mode: replace selection with all sphere objects
+                            spdlog::info("EditModeStateManager: Sphere quick click - selecting {} objects",
+                                hoveredObjects.size());
+                            selectionState->ClearAll();
+                            for (auto* ref : hoveredObjects) {
+                                if (ref) {
+                                    selectionState->AddToSelection(ref);
+                                }
+                            }
+                        }
+                    } else {
+                        spdlog::trace("EditModeStateManager: Sphere quick click but no objects in sphere");
+                    }
+                }
+                break;
+
             case EditModeState::RemotePlacement:
-                // Trigger release in RemotePlacement -> finalize and return to Selecting
+                // Trigger release in RemotePlacement -> finalize and return to previous selection mode
                 if (m_enteredRemotePlacementFromHold) {
                     spdlog::info("EditModeStateManager: Trigger released in RemotePlacement, finalizing");
                     Grab::RemoteGrabController::GetSingleton()->OnExit();
                     m_enteredRemotePlacementFromHold = false;
-                    EnterSelecting();
+                    // Return to the selection mode we came from
+                    if (m_previousSelectionMode == EditModeState::SphereSelecting) {
+                        EnterSphereSelecting();
+                    } else {
+                        EnterSelecting();
+                    }
                 }
                 break;
         }
@@ -146,6 +199,7 @@ bool EditModeStateManager::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
         // Clear hover target tracking
         m_triggerPressHoverTarget = nullptr;
         m_triggerPressHoverFormId = 0;
+        m_triggerPressHitPoint = RE::NiPoint3{0, 0, 0};
         m_triggerHoldTime = 0.0f;
     } else {
         // Trigger pressed
@@ -160,15 +214,25 @@ bool EditModeStateManager::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
                 break;
 
             case EditModeState::Selecting:
-                // Record the currently hovered object - we'll select it on release or hold threshold
-                if (auto* hoveredRef = Selection::HoverStateManager::GetSingleton()->GetHoveredObject()) {
-                    m_triggerPressHoverTarget = hoveredRef;
-                    m_triggerPressHoverFormId = hoveredRef->GetFormID();
-
+                // Record the currently hovered object and hit point - we'll use them on release or hold threshold
+                if (auto* hoverManager = Selection::HoverStateManager::GetSingleton();
+                    hoverManager->HasHoveredObject()) {
+                    m_triggerPressHoverTarget = hoverManager->GetHoveredObject();
+                    m_triggerPressHoverFormId = m_triggerPressHoverTarget->GetFormID();
+                    m_triggerPressHitPoint = hoverManager->GetHitPoint();
                 } else {
                     m_triggerPressHoverTarget = nullptr;
                     m_triggerPressHoverFormId = 0;
+                    m_triggerPressHitPoint = RE::NiPoint3{0, 0, 0};
                 }
+                break;
+
+            case EditModeState::SphereSelecting:
+                // In sphere mode, we don't track a single hover target
+                // Selection happens on release or hold threshold based on all objects in sphere
+                m_triggerPressHoverTarget = nullptr;
+                m_triggerPressHoverFormId = 0;
+                m_triggerPressHitPoint = RE::NiPoint3{0, 0, 0};
                 break;
 
             case EditModeState::RemotePlacement:
@@ -211,6 +275,39 @@ bool EditModeStateManager::OnGripPressed(bool isLeft, bool isReleased, vr::EVRBu
     return false;
 }
 
+bool EditModeStateManager::OnJoystickClicked(bool isLeft, bool isReleased, vr::EVRButtonId buttonId)
+{
+    // Only handle right controller joystick click
+    if (isLeft) {
+        return false;
+    }
+
+    // Only process on press, not release
+    if (isReleased) {
+        return false;
+    }
+
+    // Toggle between ray selection and sphere selection modes
+    switch (m_state) {
+        case EditModeState::Selecting:
+            spdlog::info("EditModeStateManager: Joystick click - switching to SphereSelecting");
+            EnterSphereSelecting();
+            return true;
+
+        case EditModeState::SphereSelecting:
+            spdlog::info("EditModeStateManager: Joystick click - switching to Selecting");
+            EnterSelecting();
+            return true;
+
+        case EditModeState::RemotePlacement:
+            // Don't switch modes while placing - ignore
+            return false;
+
+        default:
+            return false;
+    }
+}
+
 void EditModeStateManager::OnFrameUpdate(float deltaTime)
 {
     // Update trigger hold time
@@ -248,7 +345,7 @@ void EditModeStateManager::OnFrameUpdate(float deltaTime)
                         // Hovered object is not selected - single-select it
                         spdlog::info("EditModeStateManager: Hold threshold reached - single-select {:08X} and enter RemotePlacement",
                             m_triggerPressHoverFormId);
-                        selectionState->SetSingleSelection(m_triggerPressHoverTarget);
+                        selectionState->SetSingleSelection(m_triggerPressHoverTarget, m_triggerPressHitPoint);
                     }
 
                     // Enter remote placement mode
@@ -258,9 +355,47 @@ void EditModeStateManager::OnFrameUpdate(float deltaTime)
                     // No valid hover target - just clear tracking and stay in Selecting
                     m_triggerPressHoverTarget = nullptr;
                     m_triggerPressHoverFormId = 0;
+                    m_triggerPressHitPoint = RE::NiPoint3{0, 0, 0};
                 }
             }
             // RemoteSelectionController handles the ray casting and highlighting
+            break;
+
+        case EditModeState::SphereSelecting:
+            // Check if trigger held long enough to enter RemotePlacement with sphere selection
+            if (m_triggerHeld && m_triggerHoldTime >= kRemotePlacementHoldTime) {
+                auto* sphereHoverManager = Selection::SphereHoverStateManager::GetSingleton();
+                if (sphereHoverManager->HasHoveredObjects()) {
+                    auto* selectionState = Selection::SelectionState::GetSingleton();
+                    const auto& hoveredObjects = sphereHoverManager->GetHoveredObjects();
+
+                    // Select all objects in sphere and enter RemotePlacement
+                    spdlog::info("EditModeStateManager: Sphere hold threshold - selecting {} objects and entering RemotePlacement",
+                        hoveredObjects.size());
+
+                    if (m_aButtonHeld) {
+                        // Multi-select mode: add all to existing selection
+                        for (auto* ref : hoveredObjects) {
+                            if (ref && !selectionState->IsSelected(ref)) {
+                                selectionState->AddToSelection(ref);
+                            }
+                        }
+                    } else {
+                        // Single-select mode: replace selection with all sphere objects
+                        selectionState->ClearAll();
+                        for (auto* ref : hoveredObjects) {
+                            if (ref) {
+                                selectionState->AddToSelection(ref);
+                            }
+                        }
+                    }
+
+                    // Enter remote placement mode
+                    m_enteredRemotePlacementFromHold = true;
+                    EnterRemotePlacement();
+                }
+            }
+            // SphereSelectionController handles the sphere positioning and object scanning
             break;
 
         case EditModeState::RemotePlacement:
@@ -277,6 +412,9 @@ void EditModeStateManager::EnterIdle()
     if (oldState == EditModeState::Selecting) {
         Grab::RemoteSelectionController::GetSingleton()->StopSelection();
         // StopSelection() already clears HoverStateManager
+    } else if (oldState == EditModeState::SphereSelecting) {
+        Grab::SphereSelectionController::GetSingleton()->StopSelection();
+        // StopSelection() already clears SphereHoverStateManager
     }
 
     m_state = EditModeState::Idle;
@@ -289,6 +427,11 @@ void EditModeStateManager::EnterSelecting()
 {
     EditModeState oldState = m_state;
 
+    // Clean up sphere selection if transitioning from there
+    if (oldState == EditModeState::SphereSelecting) {
+        Grab::SphereSelectionController::GetSingleton()->StopSelection();
+    }
+
     m_state = EditModeState::Selecting;
 
     // Start the selection controller for ray casting
@@ -297,19 +440,45 @@ void EditModeStateManager::EnterSelecting()
     spdlog::info("EditModeStateManager: {} -> Selecting", GetStateName(oldState));
 }
 
+void EditModeStateManager::EnterSphereSelecting()
+{
+    EditModeState oldState = m_state;
+
+    // Clean up ray selection if transitioning from there
+    if (oldState == EditModeState::Selecting) {
+        Grab::RemoteSelectionController::GetSingleton()->StopSelection();
+    }
+
+    m_state = EditModeState::SphereSelecting;
+
+    // Start the sphere selection controller
+    Grab::SphereSelectionController::GetSingleton()->StartSelection();
+
+    spdlog::info("EditModeStateManager: {} -> SphereSelecting", GetStateName(oldState));
+}
+
 void EditModeStateManager::EnterRemotePlacement()
 {
     EditModeState oldState = m_state;
+
+    // Remember which selection mode we came from so we can return to it
+    if (oldState == EditModeState::Selecting || oldState == EditModeState::SphereSelecting) {
+        m_previousSelectionMode = oldState;
+    }
 
     // Clean up previous state if needed
     if (oldState == EditModeState::Selecting) {
         Grab::RemoteSelectionController::GetSingleton()->StopSelection();
         // StopSelection() already clears HoverStateManager
+    } else if (oldState == EditModeState::SphereSelecting) {
+        Grab::SphereSelectionController::GetSingleton()->StopSelection();
+        // StopSelection() already clears SphereHoverStateManager
     }
 
     // Clear trigger hover tracking to prevent retriggering hold logic
     m_triggerPressHoverTarget = nullptr;
     m_triggerPressHoverFormId = 0;
+    m_triggerPressHitPoint = RE::NiPoint3{0, 0, 0};
 
     m_state = EditModeState::RemotePlacement;
     m_placementRef = nullptr;  // Not tracking single ref - RemoteGrabController uses SelectionState
@@ -328,7 +497,7 @@ void EditModeStateManager::RequestExitPlacement()
 
 void EditModeStateManager::ConfirmSelection()
 {
-    if (m_state != EditModeState::Selecting) {
+    if (m_state != EditModeState::Selecting && m_state != EditModeState::SphereSelecting) {
         return;
     }
 
@@ -351,6 +520,7 @@ void EditModeStateManager::Cancel()
 
     switch (m_state) {
         case EditModeState::Selecting:
+        case EditModeState::SphereSelecting:
             // Just exit selection mode, keep the selection intact
             EnterIdle();
             break;
@@ -383,8 +553,9 @@ void EditModeStateManager::OnEditModeExit()
     // Clear all selections (this also removes selection highlights)
     Selection::SelectionState::GetSingleton()->ClearAll();
 
-    // Clear hover state
+    // Clear hover states
     Selection::HoverStateManager::GetSingleton()->Clear();
+    Selection::SphereHoverStateManager::GetSingleton()->Clear();
 
     // Clear any remaining highlights as a safety measure
     ObjectHighlighter::UnhighlightAll();

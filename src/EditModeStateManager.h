@@ -27,6 +27,7 @@
 enum class EditModeState {
     Idle,              // Not doing anything
     Selecting,         // Ray-based selection mode - click to toggle, hold to exit
+    SphereSelecting,   // Volume-based selection mode - select all objects in sphere
     RemotePlacement    // Object at distance, controlled by thumbstick
 };
 
@@ -47,7 +48,9 @@ public:
     EditModeState GetState() const { return m_state; }
     bool IsIdle() const { return m_state == EditModeState::Idle; }
     bool IsSelecting() const { return m_state == EditModeState::Selecting; }
+    bool IsSphereSelecting() const { return m_state == EditModeState::SphereSelecting; }
     bool IsPlacing() const { return m_state == EditModeState::RemotePlacement; }
+    bool IsInAnySelectionMode() const { return m_state == EditModeState::Selecting || m_state == EditModeState::SphereSelecting; }
 
     // Get the object being actively manipulated (if in placement mode)
     RE::TESObjectREFR* GetPlacementObject() const { return m_placementRef; }
@@ -78,10 +81,12 @@ private:
     bool OnTriggerPressed(bool isLeft, bool isReleased, vr::EVRButtonId buttonId);
     bool OnAButtonPressed(bool isLeft, bool isReleased, vr::EVRButtonId buttonId);
     bool OnGripPressed(bool isLeft, bool isReleased, vr::EVRButtonId buttonId);
+    bool OnJoystickClicked(bool isLeft, bool isReleased, vr::EVRButtonId buttonId);
 
     // State transition implementations
     void EnterIdle();
     void EnterSelecting();
+    void EnterSphereSelecting();
     void EnterRemotePlacement();  // Uses current SelectionState
 
     bool m_initialized = false;
@@ -99,14 +104,19 @@ private:
     bool m_enteredRemotePlacementFromHold = false;  // True if we entered RemotePlacement via trigger hold
     RE::TESObjectREFR* m_triggerPressHoverTarget = nullptr;  // Object hovered when trigger was pressed
     RE::FormID m_triggerPressHoverFormId = 0;  // FormID for validation
+    RE::NiPoint3 m_triggerPressHitPoint{0, 0, 0};  // Ray hit point when trigger was pressed (for grab offset)
 
     // A button state - when held, enables multi-select mode
     bool m_aButtonHeld = false;
+
+    // Track which selection mode to return to after remote placement
+    EditModeState m_previousSelectionMode = EditModeState::Selecting;
 
     // Input callback IDs
     EditModeInputManager::CallbackId m_triggerCallbackId = EditModeInputManager::InvalidCallbackId;
     EditModeInputManager::CallbackId m_aButtonCallbackId = EditModeInputManager::InvalidCallbackId;
     EditModeInputManager::CallbackId m_gripCallbackId = EditModeInputManager::InvalidCallbackId;
+    EditModeInputManager::CallbackId m_joystickCallbackId = EditModeInputManager::InvalidCallbackId;
 };
 
 // Helper to get state name for logging
@@ -114,6 +124,7 @@ inline const char* GetStateName(EditModeState state) {
     switch (state) {
         case EditModeState::Idle: return "Idle";
         case EditModeState::Selecting: return "Selecting";
+        case EditModeState::SphereSelecting: return "SphereSelecting";
         case EditModeState::RemotePlacement: return "RemotePlacement";
         default: return "Unknown";
     }

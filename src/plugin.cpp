@@ -13,6 +13,7 @@
 #include "selection/DelayedHighlightRefreshManager.h"
 #include "grab/RemoteGrabController.h"
 #include "grab/RemoteSelectionController.h"
+#include "grab/SphereSelectionController.h"
 #include "grab/DeferredCollisionUpdateManager.h"
 #include "visuals/ObjectHighlighter.h"
 #include "actions/UndoRedoController.h"
@@ -141,6 +142,7 @@ void InitializeInputSystems()
 	// Initialize grab controllers
 	Grab::RemoteGrabController::GetSingleton()->Initialize();
 	Grab::RemoteSelectionController::GetSingleton()->Initialize();
+	Grab::SphereSelectionController::GetSingleton()->Initialize();
 
 	// Initialize EditModeStateManager - coordinates selection and placement states
 	// Must be after individual controllers since it owns trigger input

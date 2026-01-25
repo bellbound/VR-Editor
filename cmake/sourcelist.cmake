@@ -20,10 +20,12 @@ set(sources ${sources}
     src/actions/UndoRedoController.cpp
     src/selection/SelectionState.cpp
     src/selection/HoverStateManager.cpp
+    src/selection/SphereHoverStateManager.cpp
     src/selection/DelayedHighlightRefreshManager.cpp
     src/grab/TransformSmoother.cpp
     src/grab/RemoteGrabController.cpp
     src/grab/RemoteSelectionController.cpp
+    src/grab/SphereSelectionController.cpp
     src/grab/RemoteNPCPlacementManager.cpp
     src/grab/DeferredCollisionUpdateManager.cpp
     src/grab/GroupMoveResolver.cpp
