@@ -759,16 +759,13 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
     // Extract the smoothed Z angle from the rotation matrix
     float rawAngle = ExtractZRotation(rotation);
 
-    // Calculate snap targets (or use raw values if snap disabled)
-    float snapTargetAngle = s_snapToGridEnabled
-        ? SnapAngleToGrid(rawAngle, kRotationGridDegrees)
-        : rawAngle;
-
+    // Position snapping: snap to world-aligned grid cells
+    // Rotation snapping: handled per-object in the transform calculator to align FINAL rotation to world grid
     RE::NiPoint3 snapTargetCenter = s_snapToGridEnabled
         ? SnapPositionToGrid(centerPos, kPositionGridSize)
         : centerPos;
 
-    // Apply motion smoothing to snapped values to prevent jarring grid transitions
+    // Apply motion smoothing to prevent jarring transitions
     float smoothedAngle;
     RE::NiPoint3 displayCenter;
 
@@ -777,7 +774,8 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
         if (!m_snapSmootherInitialized) {
             RE::NiTransform initialSnap;
             initialSnap.translate = snapTargetCenter;
-            initialSnap.rotate = PositioningUtil::RotationAroundZ(snapTargetAngle);
+            // Use raw angle for smoother - rotation grid snapping happens per-object in calculator
+            initialSnap.rotate = PositioningUtil::RotationAroundZ(rawAngle);
             initialSnap.scale = 1.0f;
             m_snapSmoother.SetCurrent(initialSnap);
             m_snapSmootherInitialized = true;
@@ -786,10 +784,11 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
         // Set target and update snap smoother
         RE::NiTransform snapTarget;
         snapTarget.translate = snapTargetCenter;
-        snapTarget.rotate = PositioningUtil::RotationAroundZ(snapTargetAngle);
+        // Raw angle passed to smoother - final world rotation snapping is per-object
+        snapTarget.rotate = PositioningUtil::RotationAroundZ(rawAngle);
         snapTarget.scale = 1.0f;
 
-        m_snapSmoother.SetSpeed(14.0f); 
+        m_snapSmoother.SetSpeed(14.0f);
         m_snapSmoother.SetTarget(snapTarget);
         m_snapSmoother.Update(deltaTime);
 
@@ -799,8 +798,8 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
         smoothedAngle = ExtractZRotation(smoothedSnap.rotate);
     } else {
         // Snap disabled - use raw values, reset snap smoother state
-        smoothedAngle = snapTargetAngle;
-        displayCenter = snapTargetCenter;
+        smoothedAngle = rawAngle;
+        displayCenter = centerPos;
         m_snapSmootherInitialized = false;
     }
 
@@ -835,8 +834,11 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
         bool shouldSnapToGround = m_groundSnapEnabled && !IsClutterOrPhysicsObject(obj.ref);
 
         // Use centralized transform calculator with display (snapped+smoothed) values
+        // When grid mode is enabled, the calculator snaps each object's FINAL world rotation
+        // to the grid (e.g., 0°, 15°, 30°...) ensuring alignment with cell/world cardinal axes
         ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
-            obj, displayCenter, smoothedAngle, shouldSnapToGround);
+            obj, displayCenter, smoothedAngle, shouldSnapToGround,
+            s_snapToGridEnabled, kRotationGridDegrees);
 
         // Store whether this object was ground-snapped for use in finalization
         obj.wasGroundSnapped = computed.groundSnapped;
@@ -928,8 +930,10 @@ void RemoteGrabController::RecordActions()
 
         // Use centralized transform calculator with per-object ground snap state
         // This preserves the snapped position/rotation that was shown during movement
+        // Grid settings ensure final recorded rotation matches what user saw on screen
         ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
-            obj, smoothed.translate, smoothedAngle, obj.wasGroundSnapped);
+            obj, smoothed.translate, smoothedAngle, obj.wasGroundSnapped,
+            s_snapToGridEnabled, kRotationGridDegrees);
 
         // Apply accumulated left-hand rotation (group rotation around center)
         if (hasLeftHandRotation) {
@@ -1020,8 +1024,10 @@ void RemoteGrabController::FinalizePositions()
 
         // Use centralized transform calculator with per-object ground snap state
         // This preserves the snapped position/rotation that was shown during movement
+        // Grid settings ensure finalized rotation matches what user saw on screen
         ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
-            obj, smoothed.translate, smoothedAngle, obj.wasGroundSnapped);
+            obj, smoothed.translate, smoothedAngle, obj.wasGroundSnapped,
+            s_snapToGridEnabled, kRotationGridDegrees);
 
         // Apply accumulated left-hand rotation (group rotation around center)
         if (hasLeftHandRotation) {

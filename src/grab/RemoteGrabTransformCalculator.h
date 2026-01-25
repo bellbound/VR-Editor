@@ -31,12 +31,16 @@ public:
     //   centerPos: Current (smoothed) center position of the group
     //   smoothedAngle: Current Z-rotation angle (extracted from smoothed rotation)
     //   groundSnapEnabled: Whether to raycast and snap to ground
+    //   rotationGridEnabled: Whether to snap final rotation to world grid
+    //   rotationGridDegrees: Grid size in degrees (e.g., 15.0f for 15° increments)
     // Returns: Computed transform with both matrix and Euler representation
     static ComputedObjectTransform Calculate(
         const RemoteGrabObject& obj,
         const RE::NiPoint3& centerPos,
         float smoothedAngle,
-        bool groundSnapEnabled
+        bool groundSnapEnabled,
+        bool rotationGridEnabled = false,
+        float rotationGridDegrees = 15.0f
     );
 
     // Calculate just the floating position (without ground snap or rotation matrix)
@@ -58,15 +62,22 @@ private:
     static ComputedObjectTransform CalculateWithGroundSnap(
         const RemoteGrabObject& obj,
         const RE::NiPoint3& floatingPos,
-        float smoothedAngle
+        float smoothedAngle,
+        bool rotationGridEnabled,
+        float rotationGridDegrees
     );
 
     // Internal: Calculate floating (non-snapped) transform
     static ComputedObjectTransform CalculateFloating(
         const RemoteGrabObject& obj,
         const RE::NiPoint3& floatingPos,
-        float smoothedAngle
+        float smoothedAngle,
+        bool rotationGridEnabled,
+        float rotationGridDegrees
     );
+
+    // Helper: Snap an angle (radians) to a grid (degrees)
+    static float SnapAngleToWorldGrid(float angleRad, float gridDegrees);
 };
 
 } // namespace Grab
