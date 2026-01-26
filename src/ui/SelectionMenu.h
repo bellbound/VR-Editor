@@ -184,7 +184,7 @@ public:
         // === Create Selection Count Text ===
         P3DUI::TextConfig textConfig = P3DUI::TextConfig::Default("selection_count_text");
         textConfig.text = L"";  // Initially empty
-        textConfig.scale = 1.25f;
+        textConfig.scale = 1.0f;
         textConfig.facingMode = P3DUI::FacingMode::YawOnly;
 
         m_selectionCountText = m_api->CreateText(textConfig);
@@ -605,7 +605,7 @@ private:
         // Close handle (anchor) - central orb
         P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("close_handle");
         closeConfig.modelPath = "meshes\\3DUI\\orb.nif";
-        closeConfig.scale = 0.255f;
+        closeConfig.scale = 1.02f;
         closeConfig.facingMode = P3DUI::FacingMode::None;
         closeConfig.isAnchorHandle = true;
 
@@ -627,7 +627,7 @@ private:
         // Close handle (anchor) - always first
         P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("close_handle");
         closeConfig.modelPath = "meshes\\3DUI\\orb.nif";
-        closeConfig.scale = 0.255f;
+        closeConfig.scale = 1.02f;
         closeConfig.facingMode = P3DUI::FacingMode::None;
         closeConfig.isAnchorHandle = true;
 
@@ -640,7 +640,7 @@ private:
         P3DUI::ElementConfig snapConfig = P3DUI::ElementConfig::Default("action_snap");
         snapConfig.texturePath = "textures\\VRBuildMode\\down.dds";
         snapConfig.tooltip = L"Snap to Ground";
-        snapConfig.scale = 0.255f;
+        snapConfig.scale = 1.02f;
         snapConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* snapButton = m_api->CreateElement(snapConfig);
@@ -652,7 +652,7 @@ private:
         P3DUI::ElementConfig copyConfig = P3DUI::ElementConfig::Default("action_copy");
         copyConfig.texturePath = "textures\\VRBuildMode\\copy.dds";
         copyConfig.tooltip = L"Duplicate";
-        copyConfig.scale = 0.255f;
+        copyConfig.scale = 1.02f;
         copyConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* copyButton = m_api->CreateElement(copyConfig);
@@ -664,7 +664,7 @@ private:
         P3DUI::ElementConfig deleteConfig = P3DUI::ElementConfig::Default("action_delete");
         deleteConfig.texturePath = "textures\\VRBuildMode\\trash.dds";
         deleteConfig.tooltip = L"Delete";
-        deleteConfig.scale = 0.255f;
+        deleteConfig.scale = 1.02f;
         deleteConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* deleteButton = m_api->CreateElement(deleteConfig);
@@ -676,7 +676,7 @@ private:
         P3DUI::ElementConfig resetRotConfig = P3DUI::ElementConfig::Default("action_reset_rotation");
         resetRotConfig.texturePath = "textures\\VRBuildMode\\reset-rotation.dds";
         resetRotConfig.tooltip = L"Reset Rotation";
-        resetRotConfig.scale = 0.255f;
+        resetRotConfig.scale = 1.02f;
         resetRotConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* resetRotButton = m_api->CreateElement(resetRotConfig);
@@ -699,7 +699,7 @@ private:
                 ? "textures\\VRBuildMode\\save_highlight.dds"
                 : "textures\\VRBuildMode\\save.dds";
             galleryActionConfig.tooltip = isInGallery ? L"Remove from Gallery" : L"Save to Gallery";
-            galleryActionConfig.scale = 0.255f;
+            galleryActionConfig.scale = 1.02f;
             galleryActionConfig.facingMode = P3DUI::FacingMode::None;
 
             m_saveToGalleryButton = m_api->CreateElement(galleryActionConfig);
@@ -736,7 +736,7 @@ private:
         P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("tool_close");
         closeConfig.texturePath = "textures\\VRBuildMode\\close.dds";
         closeConfig.tooltip = L"Exit Edit Mode";
-        closeConfig.scale = 0.255f;
+        closeConfig.scale = 1.02f;
         closeConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* closeButton = m_api->CreateElement(closeConfig);
@@ -752,7 +752,7 @@ private:
             P3DUI::ElementConfig galleryConfig = P3DUI::ElementConfig::Default("tool_gallery");
             galleryConfig.texturePath = "textures\\VRBuildMode\\gallery.dds";
             galleryConfig.tooltip = L"Open Gallery";
-            galleryConfig.scale = 0.255f;
+            galleryConfig.scale = 1.02f;
             galleryConfig.facingMode = P3DUI::FacingMode::None;
 
             m_galleryButton = m_api->CreateElement(galleryConfig);
@@ -765,7 +765,7 @@ private:
         P3DUI::ElementConfig undoConfig = P3DUI::ElementConfig::Default("tool_undo");
         undoConfig.texturePath = "textures\\VRBuildMode\\undo.dds";
         undoConfig.tooltip = L"Undo";
-        undoConfig.scale = 0.255f;
+        undoConfig.scale = 1.02f;
         undoConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* undoButton = m_api->CreateElement(undoConfig);
@@ -777,7 +777,7 @@ private:
         P3DUI::ElementConfig redoConfig = P3DUI::ElementConfig::Default("tool_redo");
         redoConfig.texturePath = "textures\\VRBuildMode\\redo.dds";
         redoConfig.tooltip = L"Redo";
-        redoConfig.scale = 0.255f;
+        redoConfig.scale = 1.02f;
         redoConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* redoButton = m_api->CreateElement(redoConfig);
@@ -792,7 +792,7 @@ private:
             ? "textures\\VRBuildMode\\group-move_highlight.dds"
             : "textures\\VRBuildMode\\group-move.dds";
         groupMoveConfig.tooltip = groupMoveEnabled ? L"Group Move: ON" : L"Group Move: OFF";
-        groupMoveConfig.scale = 0.255f;
+        groupMoveConfig.scale = 1.02f;
         groupMoveConfig.facingMode = P3DUI::FacingMode::None;
 
         m_groupMoveButton = m_api->CreateElement(groupMoveConfig);
@@ -807,7 +807,7 @@ private:
             ? "textures\\VRBuildMode\\snap-to-grid_highlight.dds"
             : "textures\\VRBuildMode\\snap-to-grid.dds";
         snapToGridConfig.tooltip = snapToGridEnabled ? L"Snap to Grid: ON" : L"Snap to Grid: OFF";
-        snapToGridConfig.scale = 0.255f;
+        snapToGridConfig.scale = 1.02f;
         snapToGridConfig.facingMode = P3DUI::FacingMode::None;
 
         m_snapToGridButton = m_api->CreateElement(snapToGridConfig);

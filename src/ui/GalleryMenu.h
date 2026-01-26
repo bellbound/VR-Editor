@@ -128,7 +128,7 @@ public:
         // === Create Item Count Text ===
         P3DUI::TextConfig textConfig = P3DUI::TextConfig::Default("gallery_item_count_text");
         textConfig.text = L"";  // Initially empty
-        textConfig.scale = 1.25f;
+        textConfig.scale = 1.0f;
         textConfig.facingMode = P3DUI::FacingMode::YawOnly;
 
         m_itemCountText = m_api->CreateText(textConfig);
@@ -363,7 +363,7 @@ private:
         // Central orb anchor handle - closes gallery menu only
         P3DUI::ElementConfig orbConfig = P3DUI::ElementConfig::Default("gallery_central_orb");
         orbConfig.modelPath = "meshes\\3DUI\\orb.nif";
-        orbConfig.scale = 0.3f;
+        orbConfig.scale = 1.2f;
         orbConfig.facingMode = P3DUI::FacingMode::None;
         orbConfig.isAnchorHandle = true;
 
