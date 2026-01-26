@@ -170,13 +170,15 @@ public:
             m_root->AddChild(m_contextDependentWheel);
         }
 
-        // === Create Tool Row ===
-        P3DUI::RowConfig toolRowConfig = P3DUI::RowConfig::Default("tool_row");
-        toolRowConfig.itemSpacing = 7.0f;
-        toolRowConfig.alignment = P3DUI::RowAlignment::Center;
+        // === Create Tool Row (using ColumnGrid with single row) ===
+        P3DUI::ColumnGridConfig toolRowConfig = P3DUI::ColumnGridConfig::Default("tool_row");
+        toolRowConfig.columnSpacing = 7.0f;
+        toolRowConfig.numRows = 1;
+        toolRowConfig.visibleWidth = 1000.0f;  // Large enough to show all items without scrolling
 
-        m_toolRow = m_api->CreateRow(toolRowConfig);
+        m_toolRow = m_api->CreateColumnGrid(toolRowConfig);
         if (m_toolRow) {
+            m_toolRow->SetOrigin(P3DUI::VerticalOrigin::Center, P3DUI::HorizontalOrigin::Center);
             m_root->AddChild(m_toolRow);
             m_toolRow->SetLocalPosition(0, 0, -8.9f);  // Position below the wheel
         }
@@ -822,7 +824,7 @@ private:
     P3DUI::Interface001* m_api = nullptr;
     P3DUI::Root* m_root = nullptr;
     P3DUI::Container* m_contextDependentWheel = nullptr;
-    P3DUI::Container* m_toolRow = nullptr;
+    P3DUI::ScrollableContainer* m_toolRow = nullptr;  // ColumnGrid for tool buttons (single row)
     P3DUI::Text* m_selectionCountText = nullptr;
 
     // Gallery-related UI elements

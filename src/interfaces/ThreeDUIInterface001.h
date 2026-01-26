@@ -73,13 +73,6 @@ enum class FacingMode : uint32_t {
     _Unknown = 0xFFFFFFFF
 };
 
-enum class RowAlignment : uint32_t {
-    Left   = 0,
-    Center = 1,
-    Right  = 2,
-    _Unknown = 0xFFFFFFFF
-};
-
 // VR anchor types for positioning relative to VR hardware
 enum class VRAnchorType : uint32_t {
     None      = 0,    // No VR anchor (use world position)
@@ -214,22 +207,6 @@ struct WheelConfig {
         c.id = id;
         c.itemSpacing = 15.0f;
         c.ringSpacing = 15.0f;
-        return c;
-    }
-};
-
-struct RowConfig {
-    uint32_t structSize;            // Must be sizeof(RowConfig) - for ABI versioning
-    const char* id;                 // Required: unique identifier
-    float itemSpacing;              // Distance between items
-    RowAlignment alignment;         // How items are aligned in the row
-
-    static RowConfig Default(const char* id) {
-        RowConfig c{};
-        c.structSize = sizeof(RowConfig);
-        c.id = id;
-        c.itemSpacing = 10.0f;
-        c.alignment = RowAlignment::Center;
         return c;
     }
 };
@@ -596,7 +573,6 @@ struct Interface001 {
     virtual Text* CreateText(const TextConfig& config) = 0;
     virtual Container* CreateScrollWheel(const ScrollWheelConfig& config) = 0;
     virtual Container* CreateWheel(const WheelConfig& config) = 0;
-    virtual Container* CreateRow(const RowConfig& config) = 0;
 
     // === Scrollable Grid Containers ===
     // Column-major grid: items fill top-to-bottom, then next column. Scrolls horizontally.
