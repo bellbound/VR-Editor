@@ -161,7 +161,6 @@ public:
 
         // === Create Context Dependent ScrollWheel ===
         P3DUI::ScrollWheelConfig wheelConfig = P3DUI::ScrollWheelConfig::Default("context_dependent_wheel");
-        wheelConfig.radius = 42.5f;
         wheelConfig.itemSpacing = 7.0f;
         wheelConfig.ringSpacing = 6.8f;
         wheelConfig.firstRingSpacing = 10.0f;

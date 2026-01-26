@@ -187,7 +187,6 @@ struct RootConfig {
 struct ScrollWheelConfig {
     uint32_t structSize;            // Must be sizeof(ScrollWheelConfig) - for ABI versioning
     const char* id;                 // Required: unique identifier
-    float radius;                   // Radius of the wheel layout
     float itemSpacing;              // Distance between items within a ring
     float ringSpacing;              // Distance between concentric rings
     float firstRingSpacing;         // Distance from center to first ring (0 = use ringSpacing)
@@ -196,7 +195,6 @@ struct ScrollWheelConfig {
         ScrollWheelConfig c{};
         c.structSize = sizeof(ScrollWheelConfig);
         c.id = id;
-        c.radius = 60.0f;
         c.itemSpacing = 8.0f;
         c.ringSpacing = 10.0f;
         c.firstRingSpacing = 15.0f;
@@ -207,7 +205,6 @@ struct ScrollWheelConfig {
 struct WheelConfig {
     uint32_t structSize;            // Must be sizeof(WheelConfig) - for ABI versioning
     const char* id;                 // Required: unique identifier
-    float radius;                   // Maximum radius of the wheel layout
     float itemSpacing;              // Target distance between items within a ring
     float ringSpacing;              // Distance between concentric rings
 
@@ -215,7 +212,6 @@ struct WheelConfig {
         WheelConfig c{};
         c.structSize = sizeof(WheelConfig);
         c.id = id;
-        c.radius = 50.0f;
         c.itemSpacing = 15.0f;
         c.ringSpacing = 15.0f;
         return c;

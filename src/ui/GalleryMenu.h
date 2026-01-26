@@ -115,7 +115,6 @@ public:
 
         // === Create Gallery ScrollWheel ===
         P3DUI::ScrollWheelConfig wheelConfig = P3DUI::ScrollWheelConfig::Default("gallery_wheel");
-        wheelConfig.radius = 50.0f;
         wheelConfig.itemSpacing = 12.0f;
         wheelConfig.ringSpacing = 8.0f;
         wheelConfig.firstRingSpacing = 15.0f;
