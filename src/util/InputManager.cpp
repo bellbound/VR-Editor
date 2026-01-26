@@ -267,11 +267,6 @@ bool InputManager::OnControllerStateChanged(
 	uint64_t currentButtons = pOutputControllerState->ulButtonPressed;
 	uint64_t lastButtons = s_lastButtonState[handIndex];
 
-	// Debug: log full state when it changes
-	if (currentButtons != lastButtons) {
-		spdlog::info("[{}] Buttons: {} (0x{:X})", isLeft ? "L" : "R", GetAllButtonNames(currentButtons), currentButtons);
-	}
-
 	// Detect newly pressed buttons (bits that are now 1 but were 0)
 	uint64_t newlyPressed = currentButtons & ~lastButtons;
 	// Detect newly released buttons (bits that were 1 but are now 0)
@@ -312,13 +307,11 @@ bool InputManager::OnControllerStateChanged(
 	}
 
 	if (pressedToProcess) {
-		spdlog::info("[{}] PRESSED: {}", isLeft ? "L" : "R", GetAllButtonNames(pressedToProcess));
 		uint64_t blocked = instance->InvokeButtonCallbacks(isLeft, false, pressedToProcess);
 		s_blockedHeldButtons[handIndex] |= blocked;  // Remember blocked buttons while held
 	}
 
 	if (releasedToProcess) {
-		spdlog::info("[{}] RELEASED: {}", isLeft ? "L" : "R", GetAllButtonNames(releasedToProcess));
 		instance->InvokeButtonCallbacks(isLeft, true, releasedToProcess);
 		s_blockedHeldButtons[handIndex] &= ~releasedToProcess;  // Stop blocking on release
 	}
