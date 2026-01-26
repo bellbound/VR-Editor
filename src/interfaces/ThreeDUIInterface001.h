@@ -175,8 +175,9 @@ struct RootConfig {
         c.modId = modId;
         c.interactive = true;
         c.eventCallback = nullptr;
-        c.activationButtonMask = 0;
-        c.grabButtonMask = 0;
+        // Default to VR trigger/grip buttons (OpenVR: k_EButton_SteamVR_Trigger=33, k_EButton_Grip=2)
+        c.activationButtonMask = (1ULL << 33);  // SteamVR Trigger
+        c.grabButtonMask = (1ULL << 2);         // Grip
         c.hoverThreshold = 10.0f;
         c.recenterOnShow = false;
         return c;
@@ -251,8 +252,8 @@ struct ColumnGridConfig {
         ColumnGridConfig c{};
         c.structSize = sizeof(ColumnGridConfig);
         c.id = id;
-        c.columnSpacing = 15.0f;
-        c.rowSpacing = 12.0f;
+        c.columnSpacing = 10.0f;
+        c.rowSpacing = 10.0f;
         c.numRows = 1;
         c.visibleWidth = 50.0f;
         return c;
@@ -273,8 +274,8 @@ struct RowGridConfig {
         RowGridConfig c{};
         c.structSize = sizeof(RowGridConfig);
         c.id = id;
-        c.columnSpacing = 15.0f;
-        c.rowSpacing = 12.0f;
+        c.columnSpacing = 10.0f;
+        c.rowSpacing = 10.0f;
         c.numColumns = 1;
         c.visibleHeight = 50.0f;
         return c;
@@ -309,7 +310,7 @@ struct ElementConfig {
         c.rotationPitch = 0.0f;
         c.rotationRoll = 0.0f;
         c.rotationYaw = 0.0f;
-        c.facingMode = FacingMode::YawOnly;
+        c.facingMode = FacingMode::None;
         c.formID = 0;
         c.isAnchorHandle = false;
         return c;
@@ -329,7 +330,7 @@ struct TextConfig {
         c.id = id;
         c.text = nullptr;
         c.scale = 1.0f;
-        c.facingMode = FacingMode::YawOnly;
+        c.facingMode = FacingMode::None;
         return c;
     }
 };
