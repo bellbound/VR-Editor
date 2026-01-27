@@ -11,7 +11,6 @@
 #include "../selection/DelayedHighlightRefreshManager.h"
 #include "../actions/UndoRedoController.h"
 #include "../actions/DeleteHandler.h"
-#include "../actions/SnapToGroundHandler.h"
 #include "../actions/CopyHandler.h"
 #include "../actions/ResetRotationHandler.h"
 #include "../actions/ActionHistoryRepository.h"
@@ -28,7 +27,6 @@
 enum class SelectionAction {
     None,
     Delete,
-    SnapToGround,
     Copy
 };
 
@@ -401,11 +399,6 @@ private:
         }
 
         // === Context Dependent Menu Actions (SelectionMode) ===
-        if (id == "action_snap") {
-            spdlog::info("SelectionMenu: Snap to Ground action selected");
-            Actions::SnapToGroundHandler::GetSingleton()->SnapSelection();
-            return;
-        }
         if (id == "action_delete") {
             spdlog::info("SelectionMenu: Delete action selected");
             Actions::DeleteHandler::GetSingleton()->DeleteSelection();
@@ -638,18 +631,6 @@ private:
             m_contextDependentWheel->AddChild(closeHandle);
         }
 
-        // Snap to Ground button
-        P3DUI::ElementConfig snapConfig = P3DUI::ElementConfig::Default("action_snap");
-        snapConfig.texturePath = "textures\\VRBuildMode\\down.dds";
-        snapConfig.tooltip = L"Snap to Ground";
-        snapConfig.scale = 1.02f;
-        snapConfig.facingMode = P3DUI::FacingMode::None;
-
-        auto* snapButton = m_api->CreateElement(snapConfig);
-        if (snapButton) {
-            m_contextDependentWheel->AddChild(snapButton);
-        }
-
         // Copy/Duplicate button
         P3DUI::ElementConfig copyConfig = P3DUI::ElementConfig::Default("action_copy");
         copyConfig.texturePath = "textures\\VRBuildMode\\copy.dds";
@@ -713,7 +694,7 @@ private:
         }
 
         spdlog::info("SelectionMenu::PopulateSelectionModeWheel - Added {} action buttons + close handle",
-            selectionCount == 1 ? 6 : 5);
+            selectionCount == 1 ? 5 : 4);
     }
 
     // Refresh the save/remove gallery button
