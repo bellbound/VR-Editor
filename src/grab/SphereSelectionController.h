@@ -2,6 +2,7 @@
 
 #include "../IFrameUpdateListener.h"
 #include "../interfaces/ThreeDUIInterface001.h"
+#include "../util/InputManager.h"
 #include <RE/Skyrim.h>
 
 namespace Grab {
@@ -48,6 +49,8 @@ public:
     static constexpr float kRadiusStep = 25.0f;           // Radius change per scroll tick
     static constexpr float kScanIntervalMs = 50.0f;       // Scan throttle in milliseconds (20 scans/sec)
     static constexpr float kMaxRayDistance = 4000.0f;     // Max distance for placement ray
+    static constexpr float kThumbstickDeadzone = 0.3f;    // Deadzone for thumbstick input
+    static constexpr float kRadiusScaleSpeed = 200.0f;    // Radius change per second at full thumbstick
 
 private:
     SphereSelectionController() = default;
@@ -76,8 +79,17 @@ private:
     RE::NiPoint3 GetHandPosition() const;
     RE::NiPoint3 GetHandForward() const;
 
+    // Axis callback for thumbstick input (radius scaling)
+    bool OnAxisInput(bool isLeft, uint32_t axisIndex, float x, float y);
+
     bool m_initialized = false;
     bool m_isActive = false;
+
+    // Input callback ID
+    InputManager::CallbackId m_axisCallbackId = InputManager::InvalidCallbackId;
+
+    // Thumbstick state for per-frame radius updates
+    float m_thumbstickY = 0.0f;
 
     // Sphere state
     RE::NiPoint3 m_sphereCenter{0, 0, 0};

@@ -141,12 +141,17 @@ bool RemoteGrabController::OnAxisInput(bool isLeft, uint32_t axisIndex, float x,
         return false;
     }
 
+    // Early bail if not in remote grab mode
+    if (!m_isActive) {
+        return false;
+    }
+
     // Store thumbstick values for use in OnFrameUpdate
     m_thumbstickX = x;
     m_thumbstickY = y;
 
     // Consume input when remote mode is active
-    return m_isActive;
+    return true;
 }
 
 bool RemoteGrabController::OnBButtonPressed(bool isLeft, bool isReleased, vr::EVRButtonId buttonId)

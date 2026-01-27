@@ -67,6 +67,13 @@ void SphereSelectionController::Initialize()
     // Register for frame callbacks (only in edit mode)
     FrameCallbackDispatcher::GetSingleton()->Register(this, true);
 
+    // Register axis callback for right thumbstick (axis 0)
+    m_axisCallbackId = InputManager::GetSingleton()->AddVrAxisCallback(0,
+        [this](bool isLeft, uint32_t axisIndex, float x, float y) {
+            return this->OnAxisInput(isLeft, axisIndex, x, y);
+        }
+    );
+
     m_initialized = true;
     spdlog::info("SphereSelectionController initialized");
 }
@@ -89,11 +96,45 @@ void SphereSelectionController::Shutdown()
         m_sphereElement = nullptr;
     }
 
+    // Unregister axis callback
+    if (m_axisCallbackId != InputManager::InvalidCallbackId) {
+        InputManager::GetSingleton()->RemoveVrAxisCallback(m_axisCallbackId);
+        m_axisCallbackId = InputManager::InvalidCallbackId;
+    }
+
     // Unregister from frame callbacks
     FrameCallbackDispatcher::GetSingleton()->Unregister(this);
 
     m_initialized = false;
     spdlog::info("SphereSelectionController shutdown");
+}
+
+bool SphereSelectionController::OnAxisInput(bool isLeft, uint32_t axisIndex, float x, float y)
+{
+    // Only care about right thumbstick
+    if (isLeft) {
+        return false;
+    }
+
+    // Early bail if not in sphere selection mode
+    if (!m_isActive) {
+        return false;
+    }
+
+    // Check if Y-axis is dominant and above deadzone (clear up/down input)
+    float absX = std::abs(x);
+    float absY = std::abs(y);
+
+    if (absY > kThumbstickDeadzone && absY > absX) {
+        // Y-axis is dominant - store for frame update and consume input
+        m_thumbstickY = y;
+        return true;
+    }
+
+    // No clear up/down input - clear stored value and don't consume
+    // (allows left/right to pass through for other systems)
+    m_thumbstickY = 0.0f;
+    return false;
 }
 
 void SphereSelectionController::StartSelection()
@@ -106,6 +147,7 @@ void SphereSelectionController::StartSelection()
     m_sphereCenter = RE::NiPoint3{0, 0, 0};
     m_radius = kDefaultRadius;
     m_timeSinceLastScan = kScanIntervalMs;  // Force immediate scan
+    m_thumbstickY = 0.0f;  // Reset thumbstick state
 
     // Clear any previous sphere hover state
     Selection::SphereHoverStateManager::GetSingleton()->Clear();
@@ -132,6 +174,7 @@ void SphereSelectionController::StopSelection()
     DestroySphereVisual();
 
     m_isActive = false;
+    m_thumbstickY = 0.0f;  // Reset thumbstick state
     spdlog::info("SphereSelectionController: Stopped sphere selection mode");
 }
 
@@ -149,6 +192,25 @@ void SphereSelectionController::OnFrameUpdate(float deltaTime)
 {
     if (!m_isActive) {
         return;
+    }
+
+    // Apply radius change from thumbstick Y input
+    if (std::abs(m_thumbstickY) > 0.01f) {
+        // Remap [deadzone, 1.0] to [0.0, 1.0] for smooth scaling
+        float sign = (m_thumbstickY > 0.0f) ? 1.0f : -1.0f;
+        float absY = std::abs(m_thumbstickY);
+        float remapped = (absY - kThumbstickDeadzone) / (1.0f - kThumbstickDeadzone);
+        if (remapped < 0.0f) remapped = 0.0f;  // Clamp to positive
+
+        float radiusChange = sign * remapped * kRadiusScaleSpeed * deltaTime;
+        m_radius += radiusChange;
+
+        // Clamp to valid range
+        if (m_radius < kMinRadius) {
+            m_radius = kMinRadius;
+        } else if (m_radius > kMaxRadius) {
+            m_radius = kMaxRadius;
+        }
     }
 
     // Cast ray to find sphere placement point
