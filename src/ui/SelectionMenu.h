@@ -168,17 +168,27 @@ public:
             m_root->AddChild(m_contextDependentWheel);
         }
 
+        // === Create Big Tool Row (for prominent actions like undo/redo) ===
+        P3DUI::ColumnGridConfig bigToolRowConfig = P3DUI::ColumnGridConfig::Default("big_tool_row");
+        bigToolRowConfig.numRows = 1;
+
+        m_bigToolRow = m_api->CreateColumnGrid(bigToolRowConfig);
+        if (m_bigToolRow) {
+            m_bigToolRow->SetOrigin(P3DUI::VerticalOrigin::Center, P3DUI::HorizontalOrigin::Center);
+            m_root->AddChild(m_bigToolRow);
+            m_bigToolRow->SetLocalPosition(0, 0, -8.9f);  // Position below the wheel
+        }
+
         // === Create Tool Row (using ColumnGrid with single row) ===
         P3DUI::ColumnGridConfig toolRowConfig = P3DUI::ColumnGridConfig::Default("tool_row");
         toolRowConfig.columnSpacing = 7.0f;
         toolRowConfig.numRows = 1;
-        toolRowConfig.visibleWidth = 1000.0f;  // Large enough to show all items without scrolling
 
         m_toolRow = m_api->CreateColumnGrid(toolRowConfig);
         if (m_toolRow) {
             m_toolRow->SetOrigin(P3DUI::VerticalOrigin::Center, P3DUI::HorizontalOrigin::Center);
             m_root->AddChild(m_toolRow);
-            m_toolRow->SetLocalPosition(0, 0, -8.9f);  // Position below the wheel
+            m_toolRow->SetLocalPosition(0, 0, -21.9f);  // Position below big tool row
         }
 
         // === Create Selection Count Text ===
@@ -278,7 +288,10 @@ public:
             RefreshSaveToGalleryButton();
         }
 
-        // Tool row is always visible when menu is open
+        // Tool rows are always visible when menu is open
+        if (m_bigToolRow) {
+            m_bigToolRow->SetVisible(true);
+        }
         if (m_toolRow) {
             m_toolRow->SetVisible(true);
         }
@@ -704,16 +717,50 @@ private:
         PopulateSelectionModeWheel();
     }
 
-    // Populate the tool row with utility buttons
-    // Layout: [Close] [Gallery] [Undo] [Redo] [GroupMove]
+    // Populate the tool rows with utility buttons
+    // Big Tool Row: [Undo] [Redo] (larger, more prominent)
+    // Tool Row: [Close] [Gallery] [GroupMove] [SnapToGrid]
     void PopulateToolRow()
     {
-        if (!m_toolRow || !m_api) return;
+        if (!m_toolRow || !m_bigToolRow || !m_api) return;
 
         m_toolRow->Clear();
+        m_bigToolRow->Clear();
         m_galleryButton = nullptr;
         m_groupMoveButton = nullptr;
         m_snapToGridButton = nullptr;
+
+        // === Big Tool Row (Undo/Redo) ===
+        constexpr float bigButtonScale = 1.8f;
+        constexpr float bigButtonHoverThreshold = 18.0f;  // 1.8x default (10.0)
+
+        // Undo button (big)
+        P3DUI::ElementConfig undoConfig = P3DUI::ElementConfig::Default("tool_undo");
+        undoConfig.texturePath = "textures\\VRBuildMode\\undo.dds";
+        undoConfig.tooltip = L"Undo (A, A)";
+        undoConfig.scale = bigButtonScale;
+        undoConfig.hoverThreshold = bigButtonHoverThreshold;
+        undoConfig.facingMode = P3DUI::FacingMode::None;
+
+        auto* undoButton = m_api->CreateElement(undoConfig);
+        if (undoButton) {
+            m_bigToolRow->AddChild(undoButton);
+        }
+
+        // Redo button (big)
+        P3DUI::ElementConfig redoConfig = P3DUI::ElementConfig::Default("tool_redo");
+        redoConfig.texturePath = "textures\\VRBuildMode\\redo.dds";
+        redoConfig.tooltip = L"Redo (B, B)";
+        redoConfig.scale = bigButtonScale;
+        redoConfig.hoverThreshold = bigButtonHoverThreshold;
+        redoConfig.facingMode = P3DUI::FacingMode::None;
+
+        auto* redoButton = m_api->CreateElement(redoConfig);
+        if (redoButton) {
+            m_bigToolRow->AddChild(redoButton);
+        }
+
+        // === Tool Row (other buttons) ===
 
         // Close button - exits edit mode
         P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("tool_close");
@@ -744,37 +791,13 @@ private:
             }
         }
 
-        // Undo button
-        P3DUI::ElementConfig undoConfig = P3DUI::ElementConfig::Default("tool_undo");
-        undoConfig.texturePath = "textures\\VRBuildMode\\undo.dds";
-        undoConfig.tooltip = L"Undo";
-        undoConfig.scale = 1.02f;
-        undoConfig.facingMode = P3DUI::FacingMode::None;
-
-        auto* undoButton = m_api->CreateElement(undoConfig);
-        if (undoButton) {
-            m_toolRow->AddChild(undoButton);
-        }
-
-        // Redo button
-        P3DUI::ElementConfig redoConfig = P3DUI::ElementConfig::Default("tool_redo");
-        redoConfig.texturePath = "textures\\VRBuildMode\\redo.dds";
-        redoConfig.tooltip = L"Redo";
-        redoConfig.scale = 1.02f;
-        redoConfig.facingMode = P3DUI::FacingMode::None;
-
-        auto* redoButton = m_api->CreateElement(redoConfig);
-        if (redoButton) {
-            m_toolRow->AddChild(redoButton);
-        }
-
         // Group Move toggle button
         bool groupMoveEnabled = Grab::RemoteGrabController::IsGroupMoveEnabled();
         P3DUI::ElementConfig groupMoveConfig = P3DUI::ElementConfig::Default("tool_group_move");
         groupMoveConfig.texturePath = groupMoveEnabled
             ? "textures\\VRBuildMode\\group-move_highlight.dds"
             : "textures\\VRBuildMode\\group-move.dds";
-        groupMoveConfig.tooltip = groupMoveEnabled ? L"Group Move: ON" : L"Group Move: OFF";
+        groupMoveConfig.tooltip = L"Auto-select touching physics objects";
         groupMoveConfig.scale = 1.02f;
         groupMoveConfig.facingMode = P3DUI::FacingMode::None;
 
@@ -789,7 +812,7 @@ private:
         snapToGridConfig.texturePath = snapToGridEnabled
             ? "textures\\VRBuildMode\\snap-to-grid_highlight.dds"
             : "textures\\VRBuildMode\\snap-to-grid.dds";
-        snapToGridConfig.tooltip = snapToGridEnabled ? L"Snap to Grid: ON" : L"Snap to Grid: OFF";
+        snapToGridConfig.tooltip = L"Snap to grid";
         snapToGridConfig.scale = 1.02f;
         snapToGridConfig.facingMode = P3DUI::FacingMode::None;
 
@@ -798,13 +821,14 @@ private:
             m_toolRow->AddChild(m_snapToGridButton);
         }
 
-        spdlog::info("SelectionMenu::PopulateToolRow - Added {} tool buttons",
-            hasGalleryItems ? 6 : 5);
+        spdlog::info("SelectionMenu::PopulateToolRow - Added 2 big tool buttons + {} tool buttons",
+            hasGalleryItems ? 4 : 3);
     }
 
     P3DUI::Interface001* m_api = nullptr;
     P3DUI::Root* m_root = nullptr;
     P3DUI::Container* m_contextDependentWheel = nullptr;
+    P3DUI::ScrollableContainer* m_bigToolRow = nullptr;  // ColumnGrid for prominent buttons (undo/redo)
     P3DUI::ScrollableContainer* m_toolRow = nullptr;  // ColumnGrid for tool buttons (single row)
     P3DUI::Text* m_selectionCountText = nullptr;
 

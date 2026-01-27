@@ -226,7 +226,7 @@ struct ColumnGridConfig {
         c.columnSpacing = 10.0f;
         c.rowSpacing = 10.0f;
         c.numRows = 1;
-        c.visibleWidth = 50.0f;
+        c.visibleWidth = 1000.0f;
         return c;
     }
 };
@@ -268,6 +268,8 @@ struct ElementConfig {
                                     // scale/rotation corrections are automatically applied based on bounds.
                                     // Supports TESObjectARMO, TESObjectWEAP, and everything inheriting TESBoundObject.
     bool isAnchorHandle;            // If true, this element acts can be grabbed to reposition the menu
+    float hoverThreshold;           // Per-element hover threshold override (<= 0 means use root's default)
+    float smoothingFactor;          // Transform smoothing speed (higher = more responsive, 15 = default)
 
     static ElementConfig Default(const char* id) {
         ElementConfig c{};
@@ -283,6 +285,8 @@ struct ElementConfig {
         c.facingMode = FacingMode::None;
         c.formID = 0;
         c.isAnchorHandle = false;
+        c.hoverThreshold = -1.0f;   // Use root's default
+        c.smoothingFactor = 15.0f;
         return c;
     }
 };

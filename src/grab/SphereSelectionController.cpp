@@ -337,6 +337,7 @@ void SphereSelectionController::CreateSphereVisual()
     // Scale to match our radius (sphere mesh has ~10 unit radius)
     elemCfg.scale = m_radius / 10.0f;
     elemCfg.facingMode = P3DUI::FacingMode::None;
+    elemCfg.smoothingFactor = 17.0f;
 
     m_sphereElement = api->CreateElement(elemCfg);
     if (m_sphereElement) {
