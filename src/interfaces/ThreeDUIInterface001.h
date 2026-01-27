@@ -159,7 +159,6 @@ struct RootConfig {
     uint64_t activationButtonMask;  // VR button mask for activation
     uint64_t grabButtonMask;        // VR button mask for grab
     float hoverThreshold;           // Distance for hover detection (exit uses 1.01x for hysteresis)
-    bool recenterOnShow;            // When true, local +Y points toward anchor's facing direction at show time
 
     static RootConfig Default(const char* id, const char* modId) {
         RootConfig c{};
@@ -172,7 +171,6 @@ struct RootConfig {
         c.activationButtonMask = (1ULL << 33);  // SteamVR Trigger
         c.grabButtonMask = (1ULL << 2);         // Grip
         c.hoverThreshold = 10.0f;
-        c.recenterOnShow = false;
         return c;
     }
 };
@@ -267,10 +265,9 @@ struct ElementConfig {
     float rotationYaw;              // Rotation offset in degrees (Z axis)
     FacingMode facingMode;          // Automatic rotation behavior
     uint32_t formID;                // Optional: FormID for auto model/corrections (e.g., armor or weapon)
-                                    // When non-zero: modelPath is ignored, model is derived from the form,
-                                    // and scale/rotation corrections are automatically applied based on bounds.
-                                    // Supports TESObjectARMO, TESObjectWEAP, and other inventory items.
-    bool isAnchorHandle;            // If true, this element acts as the grab handle for menu positioning
+                                    // scale/rotation corrections are automatically applied based on bounds.
+                                    // Supports TESObjectARMO, TESObjectWEAP, and everything inheriting TESBoundObject.
+    bool isAnchorHandle;            // If true, this element acts can be grabbed to reposition the menu
 
     static ElementConfig Default(const char* id) {
         ElementConfig c{};
@@ -340,6 +337,8 @@ struct Positionable {
     virtual void _positionable_reserved6() {}
     virtual void _positionable_reserved7() {}
     virtual void _positionable_reserved8() {}
+    virtual void _positionable_reserved9() {}
+    virtual void _positionable_reserved10() {}
 
 protected:
     virtual ~Positionable() = default;
@@ -404,6 +403,8 @@ struct Element : Positionable {
     virtual void _element_reserved6() {}
     virtual void _element_reserved7() {}
     virtual void _element_reserved8() {}
+    virtual void _element_reserved9() {}
+    virtual void _element_reserved10() {}
 };
 
 // =============================================================================
@@ -425,6 +426,8 @@ struct Text : Positionable {
     virtual void _text_reserved6() {}
     virtual void _text_reserved7() {}
     virtual void _text_reserved8() {}
+    virtual void _text_reserved9() {}
+    virtual void _text_reserved10() {}
 };
 
 // =============================================================================
@@ -451,6 +454,10 @@ struct Container : Positionable {
     virtual void _container_reserved4() {}
     virtual void _container_reserved5() {}
     virtual void _container_reserved6() {}
+    virtual void _container_reserved7() {}
+    virtual void _container_reserved8() {}
+    virtual void _container_reserved9() {}
+    virtual void _container_reserved10() {}
 };
 
 // =============================================================================
@@ -493,8 +500,16 @@ struct ScrollableContainer : Container {
     virtual void SetOrigin(VerticalOrigin verticalOrigin, HorizontalOrigin horizontalOrigin) = 0;
 
     // === Reserved for future expansion ===
+    virtual void _scrollable_reserved1() {}
+    virtual void _scrollable_reserved2() {}
     virtual void _scrollable_reserved3() {}
     virtual void _scrollable_reserved4() {}
+    virtual void _scrollable_reserved5() {}
+    virtual void _scrollable_reserved6() {}
+    virtual void _scrollable_reserved7() {}
+    virtual void _scrollable_reserved8() {}
+    virtual void _scrollable_reserved9() {}
+    virtual void _scrollable_reserved10() {}
 };
 
 // =============================================================================
@@ -524,13 +539,6 @@ struct Root : Container {
     virtual void EndPositioning() = 0;
     virtual bool IsGrabbing() = 0;
 
-    // === Recenter on Show ===
-    // When enabled, local coordinates are aligned so +Y points in the anchor's
-    // facing direction at the moment SetVisible(true) is called.
-    // This makes SetLocalPosition(0, 60, 0) mean "60 units in front of where I was looking".
-    virtual void SetRecenterOnShow(bool enabled) = 0;
-    virtual bool GetRecenterOnShow() = 0;
-
     // === Tooltips ===
     // Enable/disable tooltip display when hovering elements in this root (default: true)
     // Tooltips appear on the back of the VR hand when hovering interactive elements.
@@ -539,10 +547,16 @@ struct Root : Container {
     virtual bool GetTooltipsEnabled() = 0;
 
     // === Reserved for future expansion ===
+    virtual void _root_reserved1() {}
+    virtual void _root_reserved2() {}
+    virtual void _root_reserved3() {}
+    virtual void _root_reserved4() {}
     virtual void _root_reserved5() {}
     virtual void _root_reserved6() {}
     virtual void _root_reserved7() {}
     virtual void _root_reserved8() {}
+    virtual void _root_reserved9() {}
+    virtual void _root_reserved10() {}
 };
 
 // =============================================================================
@@ -595,11 +609,15 @@ struct Interface001 {
 
     // === Reserved for future expansion ===
     virtual void _interface_reserved1() {}
+    virtual void _interface_reserved2() {}
+    virtual void _interface_reserved3() {}
     virtual void _interface_reserved4() {}
     virtual void _interface_reserved5() {}
     virtual void _interface_reserved6() {}
     virtual void _interface_reserved7() {}
     virtual void _interface_reserved8() {}
+    virtual void _interface_reserved9() {}
+    virtual void _interface_reserved10() {}
 };
 
 // =============================================================================
