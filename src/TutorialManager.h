@@ -1,6 +1,8 @@
 #pragma once
 
 #include <functional>
+#include "config/ConfigStorage.h"
+#include "config/ConfigOptions.h"
 
 // TutorialManager: Handles first-time user experience for VR Positioner edit mode
 //
@@ -26,13 +28,13 @@ public:
 
     // Check if the "grab grab" quick edit entry is enabled
     // When disabled, EditModeTransitioner should not allow edit mode entry
-    bool IsQuickEditEnabled() const { return m_quickEditEnabled; }
+    bool IsQuickEditEnabled() const;
 
     // Enable/disable quick edit mode entry (called from MCM or tutorial)
     void SetQuickEditEnabled(bool enabled);
 
     // Check if tutorial has been shown
-    bool HasShownTutorial() const { return m_hasShownTutorial; }
+    bool HasShownTutorial() const;
 
     // Reset tutorial state (for testing/debugging)
     void ResetTutorialState();
@@ -57,14 +59,6 @@ private:
 
     // Exit edit mode helper
     void ExitEditMode();
-
-    // Tutorial state
-    // TODO: Actually make persistent using SKSE co-save or MCM script storage
-    bool m_hasShownTutorial = false;
-
-    // Quick edit enabled state
-    // TODO: Actually make persistent using SKSE co-save or MCM script storage
-    bool m_quickEditEnabled = true;
 
     // Total number of tutorial steps
     static constexpr int kTutorialStepCount = 5;

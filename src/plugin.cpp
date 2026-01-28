@@ -26,6 +26,7 @@
 #include "config/ConfigStorage.h"
 #include "config/ConfigStoragePapyrusAdapter.h"
 #include "config/ConfigOptions.h"
+#include "api/VREditorPapyrusAPI.h"
 #include "test/SaveFileTestManager.h"
 
 // =============================================================================
@@ -341,6 +342,9 @@ SKSEPluginLoad(const SKSE::LoadInterface *skse) {
 	if (papyrus) {
 		papyrus->Register(Config::PapyrusAdapter::Bind);
 		spdlog::info("Registered Papyrus config storage functions (VREditor_IniStorage)");
+
+		papyrus->Register(API::VREditorPapyrus::Bind);
+		spdlog::info("Registered Papyrus VREditorApi functions");
 	} else {
 		spdlog::warn("Papyrus interface not available - config native API disabled");
 	}

@@ -1,5 +1,7 @@
 #include "TutorialManager.h"
 #include "EditModeManager.h"
+#include "config/ConfigStorage.h"
+#include "config/ConfigOptions.h"
 #include "util/MessageBoxUtil.h"
 #include "visuals/ObjectHighlighter.h"
 #include "ui/SelectionMenu.h"
@@ -12,16 +14,26 @@ TutorialManager* TutorialManager::GetSingleton()
     return &instance;
 }
 
+bool TutorialManager::HasShownTutorial() const
+{
+    return Config::ConfigStorage::GetSingleton()->GetInt(Config::Options::kTutorialShown, 0) != 0;
+}
+
+bool TutorialManager::IsQuickEditEnabled() const
+{
+    return Config::ConfigStorage::GetSingleton()->GetInt(Config::Options::kQuickEditEnabled, 1) != 0;
+}
+
 bool TutorialManager::OnGrabGrabEditModeEnter()
 {
     // If quick edit is disabled, don't allow entry (caller should check first)
-    if (!m_quickEditEnabled) {
+    if (!IsQuickEditEnabled()) {
         spdlog::info("TutorialManager: Quick edit is disabled, not showing tutorial");
         return false;
     }
 
     // If tutorial already shown, don't show again
-    if (m_hasShownTutorial) {
+    if (HasShownTutorial()) {
         spdlog::trace("TutorialManager: Tutorial already shown, skipping");
         return false;
     }
@@ -33,13 +45,13 @@ bool TutorialManager::OnGrabGrabEditModeEnter()
 
 void TutorialManager::SetQuickEditEnabled(bool enabled)
 {
-    m_quickEditEnabled = enabled;
+    Config::ConfigStorage::GetSingleton()->SetInt(Config::Options::kQuickEditEnabled, enabled ? 1 : 0);
     spdlog::info("TutorialManager: Quick edit mode {}", enabled ? "enabled" : "disabled");
 }
 
 void TutorialManager::ResetTutorialState()
 {
-    m_hasShownTutorial = false;
+    Config::ConfigStorage::GetSingleton()->SetInt(Config::Options::kTutorialShown, 0);
     spdlog::info("TutorialManager: Tutorial state reset");
 }
 
@@ -59,13 +71,13 @@ void TutorialManager::ShowIntroMessage()
             switch (buttonIndex) {
                 case 0:  // Exit edit mode
                     spdlog::info("TutorialManager: User chose to exit edit mode");
-                    m_hasShownTutorial = true;
+                    Config::ConfigStorage::GetSingleton()->SetInt(Config::Options::kTutorialShown, 1);
                     ExitEditMode();
                     break;
 
                 case 1:  // Let me edit!
                     spdlog::info("TutorialManager: User chose to start editing");
-                    m_hasShownTutorial = true;
+                    Config::ConfigStorage::GetSingleton()->SetInt(Config::Options::kTutorialShown, 1);
                     ShowQuickTips();
                     break;
 
@@ -76,7 +88,7 @@ void TutorialManager::ShowIntroMessage()
 
                 case 3:  // Exit & disable
                     spdlog::info("TutorialManager: User chose to disable quick edit");
-                    m_hasShownTutorial = true;
+                    Config::ConfigStorage::GetSingleton()->SetInt(Config::Options::kTutorialShown, 1);
                     SetQuickEditEnabled(false);
                     ExitEditMode();
                     ShowQuickEditDisabledMessage();
@@ -112,7 +124,7 @@ void TutorialManager::ShowTutorialStep(int step)
             break;
         default:
             // Tutorial complete
-            m_hasShownTutorial = true;
+            Config::ConfigStorage::GetSingleton()->SetInt(Config::Options::kTutorialShown, 1);
             return;
     }
 
@@ -127,12 +139,12 @@ void TutorialManager::ShowTutorialStep(int step)
                     ShowTutorialStep(step + 1);
                 } else {
                     // Tutorial complete
-                    m_hasShownTutorial = true;
+                    Config::ConfigStorage::GetSingleton()->SetInt(Config::Options::kTutorialShown, 1);
                     spdlog::info("TutorialManager: Tutorial completed");
                 }
             } else {
                 // Skip tutorial
-                m_hasShownTutorial = true;
+                Config::ConfigStorage::GetSingleton()->SetInt(Config::Options::kTutorialShown, 1);
                 spdlog::info("TutorialManager: Tutorial skipped");
             }
         }

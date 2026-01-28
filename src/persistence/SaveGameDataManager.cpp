@@ -4,6 +4,8 @@
 #include "BaseObjectSwapperExporter.h"
 #include "AddedObjectsExporter.h"
 #include "SpriggitExporter.h"
+#include "../config/ConfigStorage.h"
+#include "../config/ConfigOptions.h"
 #include "../gallery/GalleryManager.h"
 #include "../test/SaveFileTestManager.h"
 #include "../log.h"
@@ -69,10 +71,16 @@ void SaveGameDataManager::OnSave(SKSE::SerializationInterface* intfc)
     }
 
     // Export all changes to Spriggit partial YAML files (for advanced modders)
-    auto* spriggitExporter = SpriggitExporter::GetSingleton();
-    size_t spriggitExportedCount = spriggitExporter->ExportAllChanges();
-    if (spriggitExportedCount > 0) {
-        spdlog::info("SaveGameDataManager: Exported {} entries to Spriggit partial YAML files", spriggitExportedCount);
+    // Only if the user has enabled this feature in MCM
+    bool createSpriggitFiles = Config::ConfigStorage::GetSingleton()->GetInt(
+        Config::Options::kCreateSpriggitFiles, 0) != 0;
+
+    if (createSpriggitFiles) {
+        auto* spriggitExporter = SpriggitExporter::GetSingleton();
+        size_t spriggitExportedCount = spriggitExporter->ExportAllChanges();
+        if (spriggitExportedCount > 0) {
+            spdlog::info("SaveGameDataManager: Exported {} entries to Spriggit partial YAML files", spriggitExportedCount);
+        }
     }
 
     auto* registry = ChangedObjectRegistry::GetSingleton();

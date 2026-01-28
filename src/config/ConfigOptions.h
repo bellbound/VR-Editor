@@ -27,6 +27,7 @@ namespace Options {
 
     /// Tracks whether the tutorial has been shown to the user.
     /// The Tutorial needs to only be shown once.
+    /// NOTE: This option has no MCM counterpart - it is internal tracking only.
     /// Type: bool (stored as int 0/1)
     /// Default: false (0) - tutorial not yet shown
     constexpr std::string_view kTutorialShown = "General:bTutorialShown";

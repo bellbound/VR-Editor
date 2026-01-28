@@ -1,5 +1,6 @@
 set(headers ${headers}
 	include/InGamePatcherAPI.h
+	src/api/VREditorPapyrusAPI.h
 	src/PCH.h
     src/log.h
     src/IFrameUpdateListener.h

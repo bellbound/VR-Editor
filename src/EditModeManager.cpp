@@ -1,5 +1,7 @@
 #include "EditModeManager.h"
 #include "EditModeStateManager.h"
+#include "config/ConfigStorage.h"
+#include "config/ConfigOptions.h"
 #include "interfaces/higgsinterface001.h"
 #include "util/SkyrimNetInterface.h"
 #include <spdlog/spdlog.h>
@@ -15,6 +17,10 @@ void EditModeManager::Initialize()
     if (m_initialized) {
         return;
     }
+
+    // Reset edit mode state in config on game start
+    // This ensures we always start with edit mode disabled
+    Config::ConfigStorage::GetSingleton()->SetInt(Config::Options::kEditModeEnabled, 0);
 
     if (!g_higgsInterface) {
         spdlog::warn("EditModeManager: HIGGS interface not available");
@@ -52,6 +58,9 @@ void EditModeManager::Enter()
     EnableSkyrimNetHotkeys();
     m_isInEditMode = true;
 
+    // Sync config state for MCM display
+    Config::ConfigStorage::GetSingleton()->SetInt(Config::Options::kEditModeEnabled, 1);
+
     // Notify state manager to enter initial state (Remote Selection Mode)
     EditModeStateManager::GetSingleton()->OnEditModeEnter();
 }
@@ -71,6 +80,9 @@ void EditModeManager::Exit()
     RestoreHiggs();
     RestoreSkyrimNetHotkeys();
     m_isInEditMode = false;
+
+    // Sync config state for MCM display
+    Config::ConfigStorage::GetSingleton()->SetInt(Config::Options::kEditModeEnabled, 0);
 }
 
 void EditModeManager::DisableHiggs()
