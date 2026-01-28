@@ -5,6 +5,18 @@
 
 namespace Grab {
 
+// Grid override configuration - aligns grid to specific reference points
+// When active, the grid is offset and scaled so that:
+// - One grid point aligns exactly with position A
+// - Another grid point aligns exactly with position B
+// - Rotation steps are offset to align with position A's Z rotation
+struct GridOverride {
+    RE::NiPoint3 offset{0, 0, 0};   // Grid origin offset
+    float scale = 1.0f;              // Grid scale multiplier (applied to default grid size)
+    float rotationOffset = 0.0f;     // Rotation offset in radians
+    bool active = false;
+};
+
 // Handles snap-to-grid position calculations with motion smoothing
 // to prevent jarring transitions when objects snap to new grid cells.
 //
@@ -13,6 +25,7 @@ namespace Grab {
 // - Rotation snapping happens per-object in RemoteGrabTransformCalculator
 //   to align each object's final world rotation to cardinal angles
 // - Motion smoothing interpolates between grid cells to avoid jarring jumps
+// - Grid Override: Can align grid to two reference positions (selection-based alignment)
 class SnapToGridController
 {
 public:
@@ -30,6 +43,31 @@ public:
     void SetRotationGridDegrees(float degrees);
     float GetPositionGridSize() const;
     float GetRotationGridDegrees() const;
+
+    // Get effective values (accounting for grid override)
+    float GetEffectivePositionGridSize() const;
+    float GetEffectiveRotationOffset() const;
+
+    // Grid Override - align grid to two reference positions
+    // When override is active, the grid is offset and scaled to match selection positions
+    bool HasGridOverride() const;
+    const GridOverride& GetGridOverride() const;
+    void SetGridOverride(const GridOverride& override);
+    void ClearGridOverride();
+
+    // Compute a grid override that aligns grid points to two positions
+    // The grid scale is adjusted to be as close to default as possible
+    // while ensuring both positions lie on grid points
+    // Parameters:
+    //   posA: First reference position (grid will pass through this point)
+    //   posB: Second reference position (grid will also pass through this point)
+    //   rotationA: Z rotation of first object (rotation steps will align to this)
+    // Returns: GridOverride that aligns the grid to both positions
+    static GridOverride ComputeGridOverride(
+        const RE::NiPoint3& posA,
+        const RE::NiPoint3& posB,
+        float rotationA
+    );
 
     // Reset state (call when starting a new grab)
     void Reset();
@@ -63,6 +101,9 @@ private:
     bool m_enabled = false;
     float m_positionGridSize = kDefaultPositionGridSize;
     float m_rotationGridDegrees = kDefaultRotationGridDegrees;
+
+    // Grid override for selection-based alignment
+    GridOverride m_gridOverride;
 
     TransformSmoother m_smoother;
     bool m_smootherInitialized = false;

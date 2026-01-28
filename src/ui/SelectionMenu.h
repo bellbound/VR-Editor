@@ -482,7 +482,48 @@ private:
         if (id == "tool_snap_to_grid") {
             bool newState = !Grab::RemoteGrabController::IsSnapToGridEnabled();
             Grab::RemoteGrabController::SetSnapToGridEnabled(newState);
+            // Clear grid override when disabling snap-to-grid
+            if (!newState) {
+                Grab::RemoteGrabController::GetSingleton()->GetSnapController().ClearGridOverride();
+            }
+            // Refresh tool row to show/hide grid align button
+            PopulateToolRow();
             spdlog::info("SelectionMenu: Snap to Grid toggled to {}", newState ? "ON" : "OFF");
+            return;
+        }
+        if (id == "tool_grid_align") {
+            auto& snapController = Grab::RemoteGrabController::GetSingleton()->GetSnapController();
+
+            if (snapController.HasGridOverride()) {
+                // Toggle off - clear the override
+                snapController.ClearGridOverride();
+                // Refresh tool row to update button icon
+                PopulateToolRow();
+                spdlog::info("SelectionMenu: Grid alignment override disabled");
+            } else {
+                // Check if we have exactly 2 selections
+                auto* selState = Selection::SelectionState::GetSingleton();
+                const auto& selections = selState->GetSelection();
+
+                if (selections.size() == 2) {
+                    // Get positions and rotation of the two selected objects
+                    RE::NiPoint3 posA = selections[0].ref->GetPosition();
+                    RE::NiPoint3 posB = selections[1].ref->GetPosition();
+                    float rotationA = selections[0].ref->GetAngleZ();
+
+                    // Compute and set the grid override
+                    auto override = Grab::SnapToGridController::ComputeGridOverride(posA, posB, rotationA);
+                    snapController.SetGridOverride(override);
+
+                    // Refresh tool row to update button icon
+                    PopulateToolRow();
+                    spdlog::info("SelectionMenu: Grid aligned to selection (scale={:.2f}, rotOffset={:.2f})",
+                        override.scale, override.rotationOffset);
+                } else {
+                    // Wrong selection count - do nothing (button should be disabled visually)
+                    spdlog::info("SelectionMenu: Grid align requires exactly 2 selections, got {}", selections.size());
+                }
+            }
             return;
         }
 
@@ -729,6 +770,7 @@ private:
         m_galleryButton = nullptr;
         m_groupMoveButton = nullptr;
         m_snapToGridButton = nullptr;
+        m_gridAlignButton = nullptr;
 
         // === Big Tool Row (Undo/Redo) ===
         constexpr float bigButtonScale = 1.8f;
@@ -821,6 +863,41 @@ private:
             m_toolRow->AddChild(m_snapToGridButton);
         }
 
+        // Grid Align button (only visible when snap-to-grid is enabled)
+        // Button states:
+        // - Grid disabled: Hidden
+        // - Grid enabled && selection != 2 && no override: Disabled icon, tooltip about selecting 2 objects
+        // - Grid enabled && selection == 2 && no override: Active icon, tooltip "Align grid to selection"
+        // - Grid enabled && override set: Highlight icon, tooltip "Disable grid override"
+        if (snapToGridEnabled) {
+            auto* selectionState = Selection::SelectionState::GetSingleton();
+            size_t selCount = selectionState->GetSelectionCount();
+            bool hasOverride = Grab::RemoteGrabController::GetSingleton()->GetSnapController().HasGridOverride();
+
+            P3DUI::ElementConfig gridAlignConfig = P3DUI::ElementConfig::Default("tool_grid_align");
+            gridAlignConfig.scale = 1.02f;
+            gridAlignConfig.facingMode = P3DUI::FacingMode::None;
+
+            if (hasOverride) {
+                // Override is set - show highlight, clicking disables it
+                gridAlignConfig.texturePath = "textures\\VRBuildMode\\grid-reset_highlight.dds";
+                gridAlignConfig.tooltip = L"Disable grid alignment";
+            } else if (selCount == 2) {
+                // Exactly 2 selected - can align
+                gridAlignConfig.texturePath = "textures\\VRBuildMode\\grid-reset.dds";
+                gridAlignConfig.tooltip = L"Align grid to selection";
+            } else {
+                // Wrong selection count - show disabled
+                gridAlignConfig.texturePath = "textures\\VRBuildMode\\grid-reset-disabled.dds";
+                gridAlignConfig.tooltip = L"Align grid to selection. Select exactly 2 objects (Hold A for multi select)";
+            }
+
+            m_gridAlignButton = m_api->CreateElement(gridAlignConfig);
+            if (m_gridAlignButton) {
+                m_toolRow->AddChild(m_gridAlignButton);
+            }
+        }
+
         spdlog::info("SelectionMenu::PopulateToolRow - Added 2 big tool buttons + {} tool buttons",
             hasGalleryItems ? 4 : 3);
     }
@@ -839,6 +916,7 @@ private:
     // Tool row toggle buttons
     P3DUI::Element* m_groupMoveButton = nullptr;
     P3DUI::Element* m_snapToGridButton = nullptr;
+    P3DUI::Element* m_gridAlignButton = nullptr;
 
     // Context menu state
     ContextMenuState m_contextMenuState = ContextMenuState::Hidden;
