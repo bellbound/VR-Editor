@@ -35,6 +35,7 @@ set(sources ${sources}
     src/grab/RemoteGrabTransformCalculator.cpp
     src/grab/HandRotationTransformer.cpp
     src/grab/HandTranslationTransformer.cpp
+    src/grab/SnapToGridController.cpp
     src/interfaces/higgsinterface001.cpp
     src/interfaces/ThreeDUIInterface001.cpp
     src/persistence/FormKeyUtil.cpp

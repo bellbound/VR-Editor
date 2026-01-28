@@ -8,6 +8,7 @@
 #include "ThumbstickAccelerationHelper.h"
 #include "RemoteNPCPlacementManager.h"
 #include "HandRotationTransformer.h"
+#include "SnapToGridController.h"
 #include "../util/UUID.h"
 #include <RE/Skyrim.h>
 #include <vector>
@@ -184,10 +185,8 @@ private:
     // Transform smoother for center position interpolation
     TransformSmoother m_smoother;
 
-    // Second smoother for snap-to-grid mode - smooths transitions between grid cells
-    // This prevents jarring jumps when objects snap to new grid positions
-    TransformSmoother m_snapSmoother;
-    bool m_snapSmootherInitialized = false;  // Track if snap smoother needs initialization
+    // Snap-to-grid controller - handles position snapping with motion smoothing
+    SnapToGridController m_snapController;
 
     // Input callback IDs
     InputManager::CallbackId m_axisCallbackId = InputManager::InvalidCallbackId;
@@ -227,22 +226,17 @@ private:
     // Persists across grabs, toggled via UI button
     static inline bool s_groupMoveEnabled = false;
 
-    // Snap to grid mode - when enabled, positions and rotations snap to a global grid
-    // Persists across grabs, toggled via UI button
-    static inline bool s_snapToGridEnabled = false;
-
-    // Grid size constants (in game units)
-    static constexpr float kPositionGridSize = 10.0f;      // Position snaps to 10-unit grid
-    static constexpr float kRotationGridDegrees = 15.0f;   // Rotation snaps to 15-degree increments
-
 public:
     // Toggle group move mode on/off
     static void SetGroupMoveEnabled(bool enabled) { s_groupMoveEnabled = enabled; }
     static bool IsGroupMoveEnabled() { return s_groupMoveEnabled; }
 
     // Toggle snap to grid mode on/off
-    static void SetSnapToGridEnabled(bool enabled) { s_snapToGridEnabled = enabled; }
-    static bool IsSnapToGridEnabled() { return s_snapToGridEnabled; }
+    static void SetSnapToGridEnabled(bool enabled) { GetSingleton()->m_snapController.SetEnabled(enabled); }
+    static bool IsSnapToGridEnabled() { return GetSingleton()->m_snapController.IsEnabled(); }
+
+    // Access to snap controller for configuration (grid sizes, rotation degrees)
+    SnapToGridController& GetSnapController() { return m_snapController; }
 
     // Check if an object is a clutter/physics-enabled moveable object
     // (plates, cups, books, etc. - not static architecture)
