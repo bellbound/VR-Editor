@@ -396,8 +396,8 @@ void SphereSelectionController::CreateSphereVisual()
     // Create sphere element
     P3DUI::ElementConfig elemCfg = P3DUI::ElementConfig::Default("sphere");
     elemCfg.modelPath = "meshes\\3DUI\\unit-sphere.nif";
-    // Scale to match our radius (sphere mesh has ~10 unit radius)
-    elemCfg.scale = m_radius / 10.0f;
+    // Unit sphere mesh (radius 1.0), scale directly to match selection radius
+    elemCfg.scale = m_radius;
     elemCfg.facingMode = P3DUI::FacingMode::None;
     elemCfg.smoothingFactor = 17.0f;
 
@@ -423,9 +423,9 @@ void SphereSelectionController::UpdateSphereVisual()
     // Update sphere position to match ray hit point
     m_sphereRoot->SetLocalPosition(m_sphereCenter.x, m_sphereCenter.y, m_sphereCenter.z);
 
-    // Update scale if radius changed (sphere mesh has ~10 unit radius)
+    // Update scale if radius changed (unit sphere, scale = radius)
     if (m_sphereElement) {
-        m_sphereElement->SetScale(m_radius / 10.0f);
+        m_sphereElement->SetScale(m_radius);
     }
 }
 

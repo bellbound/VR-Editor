@@ -2,6 +2,7 @@ set(sources ${sources}
     src/plugin.cpp
     src/api/InGamePatcherAPI.cpp
     src/api/VREditorPapyrusAPI.cpp
+    src/api/VRBuilderNativePapyrusAPI.cpp
     src/FrameCallbackDispatcher.cpp
     src/EditModeManager.cpp
     src/EditModeInputManager.cpp

@@ -21,7 +21,11 @@ bool TutorialManager::HasShownTutorial() const
 
 bool TutorialManager::IsQuickEditEnabled() const
 {
-    return Config::ConfigStorage::GetSingleton()->GetInt(Config::Options::kQuickEditEnabled, 1) != 0;
+    auto* config = Config::ConfigStorage::GetSingleton();
+    int value = config->GetInt(Config::Options::kQuickEditEnabled, 1);
+    spdlog::info("TutorialManager::IsQuickEditEnabled: Read value {} from '{}', returning {}", 
+        value, config->GetIniPath(), value != 0);
+    return value != 0;
 }
 
 bool TutorialManager::OnGrabGrabEditModeEnter()
