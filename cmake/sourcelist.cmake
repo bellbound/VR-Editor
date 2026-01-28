@@ -51,5 +51,7 @@ set(sources ${sources}
     src/gallery/GalleryManager.cpp
     src/gallery/GalleryPlacementUtil.cpp
     src/test/SaveFileTestManager.cpp
+    src/config/ConfigStorage.cpp
+    src/config/ConfigOptions.cpp
     external/PapyrusVRTypes.cpp
 )

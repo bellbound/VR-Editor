@@ -23,6 +23,9 @@
 #include "persistence/CreatedObjectTracker.h"
 #include "persistence/FormKeyUtil.h"
 #include "persistence/BaseObjectSwapperParser.h"
+#include "config/ConfigStorage.h"
+#include "config/ConfigStoragePapyrusAdapter.h"
+#include "config/ConfigOptions.h"
 #include "test/SaveFileTestManager.h"
 
 // =============================================================================
@@ -324,6 +327,22 @@ SKSEPluginLoad(const SKSE::LoadInterface *skse) {
 		spdlog::info("Registered serialization callbacks for ChangedObjectRegistry");
 	} else {
 		spdlog::warn("Serialization interface not available - changed objects will not persist");
+	}
+
+	// Initialize config storage system
+	Config::ConfigStorage::GetSingleton()->Initialize("VRBuildMode");
+
+	// Register all config options with their default values
+	// This ensures options exist in INI on first run and defines select dropdown choices
+	Config::RegisterConfigOptions();
+
+	// Register Papyrus native functions for config storage
+	auto* papyrus = SKSE::GetPapyrusInterface();
+	if (papyrus) {
+		papyrus->Register(Config::PapyrusAdapter::Bind);
+		spdlog::info("Registered Papyrus config storage functions (VREditor_IniStorage)");
+	} else {
+		spdlog::warn("Papyrus interface not available - config native API disabled");
 	}
 
 	spdlog::info("InGamePatcher VR loaded successfully");
