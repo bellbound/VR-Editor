@@ -152,6 +152,10 @@ public:
     // Get count of entries
     size_t Count() const;
 
+    // Extract and remove all entries for a specific cell FormKey
+    std::vector<std::pair<std::string, ChangedObjectRuntimeData>> ExtractEntriesForCell(
+        const std::string& cellFormKey);
+
     // ========== Serialization Support ==========
 
     // Get all entries for serialization

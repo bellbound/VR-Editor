@@ -69,6 +69,10 @@ public:
     // Delete all tracked objects for a cell (called on cell leave)
     void DeleteForCell(const std::string& cellFormKey);
 
+    // Delete and remove all tracked objects for a cell
+    // Returns number of entries removed
+    size_t RemoveForCell(const std::string& cellFormKey);
+
     // ========== Query ==========
 
     // Get count of tracked objects

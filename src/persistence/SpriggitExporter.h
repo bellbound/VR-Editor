@@ -35,6 +35,12 @@ public:
     // Returns number of entries exported
     size_t ExportAllChanges();
 
+    // Delete Spriggit partials for a specific cell
+    // Returns true if a file or directory was removed
+    bool DeleteCellExport(RE::TESObjectCELL* cell,
+                          const std::string& cellFormKey,
+                          const std::string& cellEditorId);
+
 private:
     SpriggitExporter() = default;
     ~SpriggitExporter() = default;

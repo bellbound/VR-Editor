@@ -16,6 +16,9 @@ namespace VRBuilderNativePapyrus {
     /// Returns true if currently in edit mode
     bool IsInEditMode(RE::StaticFunctionTag*);
 
+    /// Reset all edits for the player's current cell
+    void ResetCurrentCellEdits(RE::StaticFunctionTag*);
+
     /// Binds native functions to VRBuilderNative script
     bool Bind(VM* a_vm);
 }

@@ -76,6 +76,64 @@ size_t SpriggitExporter::ExportAllChanges()
     return totalExported;
 }
 
+bool SpriggitExporter::DeleteCellExport(RE::TESObjectCELL* cell,
+                                        const std::string& cellFormKey,
+                                        const std::string& cellEditorId)
+{
+    if (cellFormKey.empty()) {
+        return false;
+    }
+
+    CellExportData cellData;
+    cellData.cell = cell;
+    cellData.cellFormKey = cellFormKey;
+    cellData.cellEditorId = cellEditorId;
+
+    if (cellData.cell) {
+        CalculateBlockSubBlock(cellData.cell, cellData.block, cellData.subBlock);
+    } else {
+        auto parsed = FormKeyUtil::ParseFormKey(cellFormKey);
+        if (parsed) {
+            RE::FormID localFormId = parsed->localFormId & 0x00FFFFFF;
+            cellData.block = static_cast<int32_t>(localFormId % 10);
+            cellData.subBlock = static_cast<int32_t>((localFormId / 10) % 10);
+        }
+    }
+
+    auto dirPath = BuildCellDirectoryPath(cellData);
+    auto filePath = dirPath / "RecordData.partial.yaml";
+
+    bool removed = false;
+    std::error_code ec;
+
+    if (std::filesystem::exists(filePath)) {
+        std::filesystem::remove(filePath, ec);
+        if (ec) {
+            spdlog::warn("SpriggitExporter: Failed to delete {}: {}", filePath.string(), ec.message());
+        } else {
+            removed = true;
+        }
+    }
+
+    auto cleanupIfEmpty = [&removed](const std::filesystem::path& path) {
+        std::error_code cleanupEc;
+        if (std::filesystem::exists(path) &&
+            std::filesystem::is_empty(path, cleanupEc) &&
+            !cleanupEc) {
+            std::filesystem::remove(path, cleanupEc);
+            if (!cleanupEc) {
+                removed = true;
+            }
+        }
+    };
+
+    cleanupIfEmpty(dirPath);
+    cleanupIfEmpty(dirPath.parent_path());         // subBlock
+    cleanupIfEmpty(dirPath.parent_path().parent_path());  // block
+
+    return removed;
+}
+
 std::unordered_map<RE::FormID, SpriggitExporter::CellExportData> SpriggitExporter::GroupEntriesByCell()
 {
     std::unordered_map<RE::FormID, CellExportData> grouped;

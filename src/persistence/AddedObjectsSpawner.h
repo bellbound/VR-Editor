@@ -50,6 +50,10 @@ public:
     // - Spawns any entries that haven't been spawned this session
     void OnCellEnter(RE::TESObjectCELL* cell);
 
+    // Remove cached entries for a cell and clear spawn tracking for them
+    // Returns number of entries removed
+    size_t RemoveCellEntries(const std::string& cellFormKey);
+
     // ========== Query ==========
 
     // Check if an entry has been spawned this session

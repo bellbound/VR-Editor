@@ -78,6 +78,32 @@ void AddedObjectsSpawner::ResetSpawnTracking()
     spdlog::info("AddedObjectsSpawner: Reset spawn tracking (cleared {} entries)", count);
 }
 
+size_t AddedObjectsSpawner::RemoveCellEntries(const std::string& cellFormKey)
+{
+    std::unique_lock lock(m_mutex);
+
+    auto it = m_filesByCell.find(cellFormKey);
+    if (it == m_filesByCell.end()) {
+        return 0;
+    }
+
+    size_t removedCount = it->second.entries.size();
+
+    // Remove spawn tracking for entries in this cell
+    for (const auto& entry : it->second.entries) {
+        std::string entryId = GenerateEntryId(cellFormKey, entry);
+        m_spawnedThisSession.erase(entryId);
+    }
+
+    m_filesByCell.erase(it);
+
+    if (removedCount > 0) {
+        spdlog::info("AddedObjectsSpawner: Removed {} cached entries for cell {}", removedCount, cellFormKey);
+    }
+
+    return removedCount;
+}
+
 void AddedObjectsSpawner::OnCellEnter(RE::TESObjectCELL* cell)
 {
     // Objects are now spawned with forcePersist=true, so the game saves and

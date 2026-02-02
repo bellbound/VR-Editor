@@ -227,6 +227,29 @@ void CreatedObjectTracker::DeleteForCell(const std::string& cellFormKey)
     }
 }
 
+size_t CreatedObjectTracker::RemoveForCell(const std::string& cellFormKey)
+{
+    std::unique_lock lock(m_mutex);
+
+    auto it = m_objectsByCell.find(cellFormKey);
+    if (it == m_objectsByCell.end()) {
+        return 0;
+    }
+
+    size_t removedCount = it->second.size();
+    for (auto& obj : it->second) {
+        DeleteObject(obj);
+    }
+
+    m_objectsByCell.erase(it);
+
+    if (removedCount > 0) {
+        spdlog::info("CreatedObjectTracker::RemoveForCell - removed {} objects from cell {}", removedCount, cellFormKey);
+    }
+
+    return removedCount;
+}
+
 size_t CreatedObjectTracker::GetCount() const
 {
     std::shared_lock lock(m_mutex);

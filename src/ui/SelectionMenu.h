@@ -170,7 +170,7 @@ public:
         if (m_bigToolRow) {
             m_bigToolRow->SetOrigin(P3DUI::VerticalOrigin::Center, P3DUI::HorizontalOrigin::Center);
             root->AddChild(m_bigToolRow);
-            m_bigToolRow->SetLocalPosition(0, 0, -8.9f);  // Position below the wheel
+            m_bigToolRow->SetLocalPosition(0, 0, -7.0f);  // Position below the wheel
         }
 
         // === Create Tool Row (using ColumnGrid with single row) ===
@@ -182,7 +182,7 @@ public:
         if (m_toolRow) {
             m_toolRow->SetOrigin(P3DUI::VerticalOrigin::Center, P3DUI::HorizontalOrigin::Center);
             root->AddChild(m_toolRow);
-            m_toolRow->SetLocalPosition(0, 0, -16.0f);  // Position below big tool row
+            m_toolRow->SetLocalPosition(0, 0, -16.5f);  // Position below big tool row
         }
 
         // === Create Selection Count Text ===

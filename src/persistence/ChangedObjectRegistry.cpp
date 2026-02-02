@@ -317,6 +317,33 @@ size_t ChangedObjectRegistry::Count() const
     return m_entries.size();
 }
 
+std::vector<std::pair<std::string, ChangedObjectRuntimeData>>
+ChangedObjectRegistry::ExtractEntriesForCell(const std::string& cellFormKey)
+{
+    std::vector<std::pair<std::string, ChangedObjectRuntimeData>> extracted;
+    if (cellFormKey.empty()) {
+        return extracted;
+    }
+
+    std::unique_lock lock(m_mutex);
+
+    for (auto it = m_entries.begin(); it != m_entries.end();) {
+        if (it->second.saveData.cellFormKey == cellFormKey) {
+            extracted.emplace_back(it->first, std::move(it->second));
+            it = m_entries.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    if (!extracted.empty()) {
+        spdlog::info("ChangedObjectRegistry: Extracted {} entries for cell {}",
+            extracted.size(), cellFormKey);
+    }
+
+    return extracted;
+}
+
 const std::unordered_map<std::string, ChangedObjectRuntimeData>&
 ChangedObjectRegistry::GetAllEntries() const
 {
