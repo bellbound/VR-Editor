@@ -32,7 +32,7 @@ public:
     // Configuration defaults
     static constexpr float kDefaultPositionGridSize = 10.0f;      // Position snaps to 10-unit grid
     static constexpr float kDefaultRotationGridDegrees = 15.0f;   // Rotation snaps to 15-degree increments
-    static constexpr float kDefaultSmoothingSpeed = 17.0f;        // Smoothing interpolation speed
+    static constexpr float kDefaultSmoothingSpeed = 16.0f;        // Smoothing interpolation speed
 
     // Enable/disable snap mode
     void SetEnabled(bool enabled);

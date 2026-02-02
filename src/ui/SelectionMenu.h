@@ -188,7 +188,7 @@ public:
         if (m_toolRow) {
             m_toolRow->SetOrigin(P3DUI::VerticalOrigin::Center, P3DUI::HorizontalOrigin::Center);
             m_root->AddChild(m_toolRow);
-            m_toolRow->SetLocalPosition(0, 0, -21.9f);  // Position below big tool row
+            m_toolRow->SetLocalPosition(0, 0, -16.0f);  // Position below big tool row
         }
 
         // === Create Selection Count Text ===
@@ -200,7 +200,7 @@ public:
         m_selectionCountText = m_api->CreateText(textConfig);
         if (m_selectionCountText) {
             m_root->AddChild(m_selectionCountText);
-            m_selectionCountText->SetLocalPosition(0, 0, -15.3f);  // Position below tool row
+            m_selectionCountText->SetLocalPosition(0, 0, -22.0f);  // Position below tool row
         }
 
         spdlog::info("SelectionMenu::SetupMenu - Setup complete");
