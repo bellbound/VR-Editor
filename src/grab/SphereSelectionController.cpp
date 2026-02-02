@@ -5,6 +5,7 @@
 #include "../util/VRNodes.h"
 #include "../util/Raycast.h"
 #include "../visuals/RaycastRenderer.h"
+#include "../ui/MenuStateManager.h"
 #include "../log.h"
 #include <cmath>
 
@@ -191,6 +192,12 @@ size_t SphereSelectionController::GetObjectCount() const
 void SphereSelectionController::OnFrameUpdate(float deltaTime)
 {
     if (!m_isActive) {
+        return;
+    }
+
+    if (MenuStateManager::GetSingleton()->IsSelectionBlockingMenuOpen()) {
+        RaycastRenderer::Hide();
+        Selection::SphereHoverStateManager::GetSingleton()->Clear();
         return;
     }
 

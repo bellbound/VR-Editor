@@ -32,6 +32,7 @@ set(headers ${headers}
     src/selection/DelayedHighlightRefreshManager.h
     src/ui/SelectionMenu.h
     src/ui/SelectionMenuHelpers.h
+    src/ui/MenuStateManager.h
     src/ui/MenuViewportManager.h
     src/grab/TransformSmoother.h
     src/grab/RemoteGrabController.h

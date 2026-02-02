@@ -5,6 +5,7 @@
 #include "../util/VRNodes.h"
 #include "../util/Raycast.h"
 #include "../visuals/RaycastRenderer.h"
+#include "../ui/MenuStateManager.h"
 #include "../log.h"
 #include <cmath>
 
@@ -138,6 +139,12 @@ RE::TESObjectREFR* RemoteSelectionController::GetHighlightedObject() const
 void RemoteSelectionController::OnFrameUpdate(float deltaTime)
 {
     if (!m_isActive) {
+        return;
+    }
+
+    if (MenuStateManager::GetSingleton()->IsSelectionBlockingMenuOpen()) {
+        RaycastRenderer::Hide();
+        Selection::HoverStateManager::GetSingleton()->Clear();
         return;
     }
 

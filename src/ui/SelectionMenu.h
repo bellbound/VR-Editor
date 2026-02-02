@@ -22,6 +22,7 @@
 #include "SelectionMenuHelpers.h"
 #include "GalleryMenu.h"
 #include "openvr.h"
+#include "MenuStateManager.h"
 
 // Selection action types for the menu
 enum class SelectionAction {
@@ -99,8 +100,8 @@ public:
             m_bButtonCallbackId = EditModeInputManager::InvalidCallbackId;
         }
 
-        if (m_root) {
-            m_root->SetVisible(false);
+        if (auto* root = GetRoot()) {
+            root->SetVisible(false);
         }
         m_initialized = false;
     }
@@ -120,16 +121,16 @@ public:
     void OnEditModeExit()
     {
         // Hide the menu if open
-        if (m_root && m_root->IsVisible()) {
-            m_root->SetVisible(false);
+        if (auto* root = GetRoot(); root && root->IsVisible()) {
+            root->SetVisible(false);
             spdlog::info("SelectionMenu::OnEditModeExit - Menu hidden");
         }
     }
 
-    // One-time setup (called lazily on first Show)
+    // One-time setup (called by MenuStateManager during PostLoadGame)
     bool SetupMenu()
     {
-        if (m_root) {
+        if (m_menuSetup) {
             return true;  // Already setup
         }
 
@@ -138,24 +139,17 @@ public:
             return false;
         }
 
-        spdlog::info("SelectionMenu::SetupMenu - Creating menu via public API");
-
-        // === Create Root with interaction and event handling ===
-        P3DUI::RootConfig rootConfig = P3DUI::RootConfig::Default("selection_menu_root", "InGamePatcherVR");
-        rootConfig.interactive = true;
-        rootConfig.activationButtonMask = vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger);
-        rootConfig.grabButtonMask = vr::ButtonMaskFromId(vr::k_EButton_Grip);
-        rootConfig.eventCallback = &SelectionMenu::OnEvent;
-
-        m_root = m_api->CreateRoot(rootConfig);
-        if (!m_root) {
-            spdlog::error("SelectionMenu::SetupMenu - Failed to create root");
+        auto* root = GetRoot();
+        if (!root) {
+            spdlog::error("SelectionMenu::SetupMenu - Menu root not initialized");
             return false;
         }
 
+        spdlog::info("SelectionMenu::SetupMenu - Creating menu via public API");
+
         // Use HMD anchor so facing mode works (menu faces the player)
-        m_root->SetVRAnchor(P3DUI::VRAnchorType::HMD);
-        m_root->SetFacingMode(P3DUI::FacingMode::Full);
+        root->SetVRAnchor(P3DUI::VRAnchorType::HMD);
+        root->SetFacingMode(P3DUI::FacingMode::Full);
 
         // === Create Context Dependent ScrollWheel ===
         P3DUI::ScrollWheelConfig wheelConfig = P3DUI::ScrollWheelConfig::Default("context_dependent_wheel");
@@ -165,7 +159,7 @@ public:
 
         m_contextDependentWheel = m_api->CreateScrollWheel(wheelConfig);
         if (m_contextDependentWheel) {
-            m_root->AddChild(m_contextDependentWheel);
+            root->AddChild(m_contextDependentWheel);
         }
 
         // === Create Big Tool Row (for prominent actions like undo/redo) ===
@@ -175,7 +169,7 @@ public:
         m_bigToolRow = m_api->CreateColumnGrid(bigToolRowConfig);
         if (m_bigToolRow) {
             m_bigToolRow->SetOrigin(P3DUI::VerticalOrigin::Center, P3DUI::HorizontalOrigin::Center);
-            m_root->AddChild(m_bigToolRow);
+            root->AddChild(m_bigToolRow);
             m_bigToolRow->SetLocalPosition(0, 0, -8.9f);  // Position below the wheel
         }
 
@@ -187,7 +181,7 @@ public:
         m_toolRow = m_api->CreateColumnGrid(toolRowConfig);
         if (m_toolRow) {
             m_toolRow->SetOrigin(P3DUI::VerticalOrigin::Center, P3DUI::HorizontalOrigin::Center);
-            m_root->AddChild(m_toolRow);
+            root->AddChild(m_toolRow);
             m_toolRow->SetLocalPosition(0, 0, -16.0f);  // Position below big tool row
         }
 
@@ -199,11 +193,12 @@ public:
 
         m_selectionCountText = m_api->CreateText(textConfig);
         if (m_selectionCountText) {
-            m_root->AddChild(m_selectionCountText);
+            root->AddChild(m_selectionCountText);
             m_selectionCountText->SetLocalPosition(0, 0, -22.0f);  // Position below tool row
         }
 
         spdlog::info("SelectionMenu::SetupMenu - Setup complete");
+        m_menuSetup = true;
         return true;
     }
 
@@ -213,10 +208,7 @@ public:
         if (!m_initialized) return;
         if (IsMenuOpen()) return;
 
-        // Lazy setup if needed
-        if (!m_root && !SetupMenu()) {
-            return;
-        }
+        if (!m_menuSetup) return;
 
         // Remember which hand opened the menu
         m_menuOpenedByLeftHand = isLeftHand;
@@ -245,7 +237,9 @@ public:
         UpdateSelectionMenuVisibility();
 
         // Show menu
-        m_root->SetVisible(true);
+        if (auto* root = GetRoot()) {
+            root->SetVisible(true);
+        }
 
         spdlog::info("SelectionMenu::ShowAtHand - Menu opened");
     }
@@ -253,18 +247,20 @@ public:
     // Hide the menu (does NOT exit edit mode)
     void Hide()
     {
-        if (!m_root || !m_root->IsVisible()) {
+        auto* root = GetRoot();
+        if (!root || !root->IsVisible()) {
             return;
         }
 
-        m_root->SetVisible(false);
+        root->SetVisible(false);
         spdlog::info("SelectionMenu::Hide - Menu hidden");
     }
 
     // Update context dependent wheel visibility based on SelectionState
     void UpdateSelectionMenuVisibility()
     {
-        if (!m_root || !m_root->IsVisible()) return;
+        auto* root = GetRoot();
+        if (!root || !root->IsVisible()) return;
 
         auto* selectionState = Selection::SelectionState::GetSingleton();
         size_t count = selectionState->GetSelectionCount();
@@ -349,7 +345,16 @@ public:
 
     bool IsMenuOpen() const
     {
-        return m_root && m_root->IsVisible();
+        if (auto* root = GetRoot()) {
+            return root->IsVisible();
+        }
+        return false;
+    }
+
+    // Static event callback - routes to singleton instance
+    static bool OnEvent(const P3DUI::Event* event)
+    {
+        return GetSingleton()->HandleEvent(event);
     }
 
     // Set callback for when a selection action is chosen
@@ -533,7 +538,8 @@ private:
     // Position the menu at the specified hand's position relative to HMD
     void PositionMenuAtHand(bool isLeftHand)
     {
-        if (!m_root) return;
+        auto* root = GetRoot();
+        if (!root) return;
 
         auto* hand = isLeftHand ? VRNodes::GetLeftHand() : VRNodes::GetRightHand();
         auto* hmd = VRNodes::GetHMD();
@@ -558,7 +564,7 @@ private:
         }
 
         // Set position relative to HMD
-        m_root->SetLocalPosition(relativePos.x, relativePos.y, relativePos.z);
+        root->SetLocalPosition(relativePos.x, relativePos.y, relativePos.z);
 
         spdlog::info("SelectionMenu::PositionMenuAtHand - Position set to ({:.1f}, {:.1f}, {:.1f}) relative to HMD",
             relativePos.x, relativePos.y, relativePos.z);
@@ -601,12 +607,6 @@ private:
             m_selectionCountText->SetText(buffer);
             m_selectionCountText->SetVisible(true);
         }
-    }
-
-    // Static event callback - routes to singleton instance
-    static bool OnEvent(const P3DUI::Event* event)
-    {
-        return GetSingleton()->HandleEvent(event);
     }
 
     // Instance event handler (for direct click events, though quick-select uses B release)
@@ -773,8 +773,8 @@ private:
         m_gridAlignButton = nullptr;
 
         // === Big Tool Row (Undo/Redo) ===
-        constexpr float bigButtonScale = 1.8f;
-        constexpr float bigButtonHoverThreshold = 18.0f;  // 1.8x default (10.0)
+        constexpr float bigButtonScale = 1.53f;
+        constexpr float bigButtonHoverThreshold = 14.4f;  // 1.8x default (10.0)
 
         // Undo button (big)
         P3DUI::ElementConfig undoConfig = P3DUI::ElementConfig::Default("tool_undo");
@@ -903,12 +903,10 @@ private:
     }
 
     P3DUI::Interface001* m_api = nullptr;
-    P3DUI::Root* m_root = nullptr;
     P3DUI::Container* m_contextDependentWheel = nullptr;
     P3DUI::ScrollableContainer* m_bigToolRow = nullptr;  // ColumnGrid for prominent buttons (undo/redo)
     P3DUI::ScrollableContainer* m_toolRow = nullptr;  // ColumnGrid for tool buttons (single row)
     P3DUI::Text* m_selectionCountText = nullptr;
-
     // Gallery-related UI elements
     P3DUI::Element* m_galleryButton = nullptr;
     P3DUI::Element* m_saveToGalleryButton = nullptr;
@@ -928,6 +926,12 @@ private:
     bool m_menuOpenedByLeftHand = false;
 
     bool m_initialized = false;
+    bool m_menuSetup = false;
 
     SelectionActionCallback m_selectionActionCallback = nullptr;
+
+    P3DUI::Root* GetRoot() const
+    {
+        return MenuStateManager::GetSingleton()->GetSelectionRoot();
+    }
 };

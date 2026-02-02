@@ -18,6 +18,8 @@
 #include "visuals/ObjectHighlighter.h"
 #include "actions/UndoRedoController.h"
 #include "ui/SelectionMenu.h"
+#include "ui/GalleryMenu.h"
+#include "ui/MenuStateManager.h"
 #include "persistence/SaveGameDataManager.h"
 #include "persistence/AddedObjectsSpawner.h"
 #include "persistence/CreatedObjectTracker.h"
@@ -140,6 +142,12 @@ void InitializeInputSystems()
 
 	// Initialize SelectionMenu (needs 3DUI interface and EditModeInputManager)
 	SelectionMenu::GetSingleton()->Initialize();
+
+	// Initialize GalleryMenu (needs 3DUI interface and EditModeInputManager)
+	GalleryMenu::GetSingleton()->Initialize();
+
+	// Initialize MenuStateManager to create menu roots and setup menus
+	MenuStateManager::GetSingleton()->Initialize();
 
 	// Initialize EditModeTransitioner (needs InputManager and FrameCallbackDispatcher)
 	EditModeTransitioner::GetSingleton()->Initialize();

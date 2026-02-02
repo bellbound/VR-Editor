@@ -16,9 +16,10 @@
 #include "../util/UUID.h"
 #include "openvr.h"
 #include "../EditModeInputManager.h"
+#include "MenuStateManager.h"
 
 // GalleryMenu: Standalone 3D menu for browsing and placing gallery items
-// Separate from SelectionMenu with its own m_root
+// Separate from SelectionMenu with its own root
 // Activated via gallery button on SelectionMenu
 class GalleryMenu
 {
@@ -55,8 +56,8 @@ public:
         UnregisterTriggerCallback();
         m_isPositioning = false;
 
-        if (m_root) {
-            m_root->SetVisible(false);
+        if (auto* root = GetRoot()) {
+            root->SetVisible(false);
         }
         m_initialized = false;
     }
@@ -66,23 +67,23 @@ public:
     {
         // Clean up positioning state if still positioning
         if (m_isPositioning) {
-            if (m_root) {
-                m_root->EndPositioning();
+            if (auto* root = GetRoot()) {
+                root->EndPositioning();
             }
             m_isPositioning = false;
             UnregisterTriggerCallback();
         }
 
-        if (m_root && m_root->IsVisible()) {
-            m_root->SetVisible(false);
+        if (auto* root = GetRoot(); root && root->IsVisible()) {
+            root->SetVisible(false);
             spdlog::info("GalleryMenu::OnEditModeExit - Menu hidden");
         }
     }
 
-    // One-time setup (called lazily on first Show)
+    // One-time setup (called by MenuStateManager during PostLoadGame)
     bool SetupMenu()
     {
-        if (m_root) {
+        if (m_menuSetup) {
             return true;  // Already setup
         }
 
@@ -91,27 +92,20 @@ public:
             return false;
         }
 
-        spdlog::info("GalleryMenu::SetupMenu - Creating menu via public API");
-
-        // === Create Root with interaction and event handling ===
-        P3DUI::RootConfig rootConfig = P3DUI::RootConfig::Default("gallery_menu_root", "InGamePatcherVR");
-        rootConfig.interactive = true;
-        rootConfig.activationButtonMask = vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Trigger);
-        rootConfig.grabButtonMask = vr::ButtonMaskFromId(vr::k_EButton_Grip);
-        rootConfig.eventCallback = &GalleryMenu::OnEvent;
-
-        m_root = m_api->CreateRoot(rootConfig);
-        if (!m_root) {
-            spdlog::error("GalleryMenu::SetupMenu - Failed to create root");
+        auto* root = GetRoot();
+        if (!root) {
+            spdlog::error("GalleryMenu::SetupMenu - Menu root not initialized");
             return false;
         }
+
+        spdlog::info("GalleryMenu::SetupMenu - Creating menu via public API");
 
         // === Set initial position based on HMD ===
         PositionMenuAtHMDForward();
 
         // Configure VR anchor (HMD for facing) and face the player
-        m_root->SetVRAnchor(P3DUI::VRAnchorType::HMD);
-        m_root->SetFacingMode(P3DUI::FacingMode::Full);
+        root->SetVRAnchor(P3DUI::VRAnchorType::HMD);
+        root->SetFacingMode(P3DUI::FacingMode::Full);
 
         // === Create Gallery ScrollWheel ===
         P3DUI::ScrollWheelConfig wheelConfig = P3DUI::ScrollWheelConfig::Default("gallery_wheel");
@@ -121,7 +115,7 @@ public:
 
         m_galleryWheel = m_api->CreateScrollWheel(wheelConfig);
         if (m_galleryWheel) {
-            m_root->AddChild(m_galleryWheel);
+            root->AddChild(m_galleryWheel);
         }
 
 
@@ -133,29 +127,22 @@ public:
 
         m_itemCountText = m_api->CreateText(textConfig);
         if (m_itemCountText) {
-            m_root->AddChild(m_itemCountText);
+            root->AddChild(m_itemCountText);
             m_itemCountText->SetLocalPosition(0, 0, -10.0f);  // Position below tool row
         }
 
         spdlog::info("GalleryMenu::SetupMenu - Setup complete");
+        m_menuSetup = true;
         return true;
     }
 
     void Show(bool isLeftHand)
     {
-        if (!m_initialized) {
-            // Try to initialize if not already
-            if (!Initialize()) {
-                return;
-            }
-        }
+        if (!m_initialized) return;
 
         if (IsMenuOpen()) return;
 
-        // Lazy setup if needed
-        if (!m_root && !SetupMenu()) {
-            return;
-        }
+        if (!m_menuSetup) return;
 
         spdlog::info("GalleryMenu::Show - Opening menu at {} hand for positioning",
             isLeftHand ? "left" : "right");
@@ -174,10 +161,14 @@ public:
         PopulateToolRow();
 
         // Show menu
-        m_root->SetVisible(true);
+        if (auto* root = GetRoot()) {
+            root->SetVisible(true);
+        }
 
         // Start positioning - attach menu to the hand that opened it
-        m_root->StartPositioning(isLeftHand);
+        if (auto* root = GetRoot()) {
+            root->StartPositioning(isLeftHand);
+        }
 
         // Register trigger callback to place the gallery
         RegisterTriggerCallback();
@@ -188,26 +179,36 @@ public:
     // Close the gallery menu - does NOT exit edit mode
     void Close()
     {
-        if (!m_root || !m_root->IsVisible()) {
+        auto* root = GetRoot();
+        if (!root || !root->IsVisible()) {
             return;
         }
 
         // Clean up positioning state if still positioning
         if (m_isPositioning) {
-            m_root->EndPositioning();
+            root->EndPositioning();
             m_isPositioning = false;
             UnregisterTriggerCallback();
         }
 
         // Hide menu
-        m_root->SetVisible(false);
+        root->SetVisible(false);
 
         spdlog::info("GalleryMenu::Close - Menu closed (edit mode continues)");
     }
 
     bool IsMenuOpen() const
     {
-        return m_root && m_root->IsVisible();
+        if (auto* root = GetRoot()) {
+            return root->IsVisible();
+        }
+        return false;
+    }
+
+    // Static event callback - routes to singleton instance
+    static bool OnEvent(const P3DUI::Event* event)
+    {
+        return GetSingleton()->HandleEvent(event);
     }
 
 private:
@@ -219,14 +220,15 @@ private:
     // Position the menu relative to HMD: forward and at hip height
     void PositionMenuAtHMDForward()
     {
-        if (!m_root) return;
+        auto* root = GetRoot();
+        if (!root) return;
 
         // Position is relative to HMD since we use VRAnchorType::HMD
         // X = left/right, Y = forward/back, Z = up/down
         constexpr float kForwardDistance = 20.0f;   // Forward from HMD
         constexpr float kHipHeightOffset = -45.0f;  // Below HMD (hip height)
 
-        m_root->SetLocalPosition(0.0f, kForwardDistance, kHipHeightOffset);
+        root->SetLocalPosition(0.0f, kForwardDistance, kHipHeightOffset);
 
         spdlog::info("GalleryMenu::PositionMenuAtHMDForward - Position set to (0, {:.1f}, {:.1f}) relative to HMD",
             kForwardDistance, kHipHeightOffset);
@@ -250,12 +252,6 @@ private:
             m_itemCountText->SetText(buffer);
         }
         m_itemCountText->SetVisible(true);
-    }
-
-    // Static event callback - routes to singleton instance
-    static bool OnEvent(const P3DUI::Event* event)
-    {
-        return GetSingleton()->HandleEvent(event);
     }
 
     // Instance event handler
@@ -469,8 +465,8 @@ private:
         spdlog::info("GalleryMenu::OnTriggerPressed - Placing gallery at current position");
 
         // End positioning - fix menu at current world position
-        if (m_root) {
-            m_root->EndPositioning();
+        if (auto* root = GetRoot()) {
+            root->EndPositioning();
         }
 
         // Clear positioning state
@@ -483,7 +479,6 @@ private:
     }
 
     P3DUI::Interface001* m_api = nullptr;
-    P3DUI::Root* m_root = nullptr;
     P3DUI::Container* m_galleryWheel = nullptr;
     P3DUI::Container* m_toolRow = nullptr;
     P3DUI::Text* m_itemCountText = nullptr;
@@ -494,4 +489,10 @@ private:
     EditModeInputManager::CallbackId m_triggerCallbackId = EditModeInputManager::InvalidCallbackId;
 
     bool m_initialized = false;
+    bool m_menuSetup = false;
+
+    P3DUI::Root* GetRoot() const
+    {
+        return MenuStateManager::GetSingleton()->GetGalleryRoot();
+    }
 };

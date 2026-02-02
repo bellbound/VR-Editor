@@ -4,6 +4,7 @@ set(sources ${sources}
     src/api/VREditorPapyrusAPI.cpp
     src/api/VRBuilderNativePapyrusAPI.cpp
     src/FrameCallbackDispatcher.cpp
+    src/ui/MenuStateManager.cpp
     src/EditModeManager.cpp
     src/EditModeInputManager.cpp
     src/EditModeTransitioner.cpp
