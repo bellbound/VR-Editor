@@ -224,48 +224,18 @@ AddedObjectsExporter::GroupEntriesByCell(
         }
 
         // Use stored cell info from the registry (captured at registration time)
-        std::string cellFormKey = data->saveData.cellFormKey;
-        std::string cellEditorId = data->saveData.cellEditorId;
-
-        // Try to resolve the reference to get live data
-        RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
-        auto* form = runtimeFormId != 0 ? RE::TESForm::LookupByID(runtimeFormId) : nullptr;
-        auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
-
-        // If cell info wasn't stored, try to get it from the loaded reference
-        if (cellFormKey.empty() && ref) {
-            auto* cell = ref->GetParentCell();
-            if (cell) {
-                cellFormKey = FormKeyUtil::BuildFormKey(cell);
-                const char* editorId = cell->GetFormEditorID();
-                if (editorId && editorId[0] != '\0') {
-                    cellEditorId = editorId;
-                }
-            }
-        }
+        const std::string& cellFormKey = data->saveData.cellFormKey;
+        const std::string& cellEditorId = data->saveData.cellEditorId;
 
         if (cellFormKey.empty()) {
-            spdlog::trace("AddedObjectsExporter: Could not determine cell for {} (cell not loaded, no stored cell info)", formKey);
+            // No stored cell info - skip this entry
+            spdlog::trace("AddedObjectsExporter: Skipping {} - no stored cell info", formKey);
             skippedNoCell++;
             continue;
         }
 
-        // Convert to AddedObjectEntry using stored data and/or live reference
-        RE::FormID baseFormId = 0;
-        auto parsed = FormKeyUtil::ParseFormKey(data->saveData.baseFormKey);
-        if (parsed) {
-            baseFormId = FormKeyUtil::ResolveToRuntimeFormID(data->saveData.baseFormKey);
-        }
-
-        AddedObjectEntry addedEntry;
-        if (ref) {
-            // Reference is loaded - use live data
-            addedEntry = ReferenceToEntry(ref, baseFormId);
-        } else {
-            // Reference not loaded - use stored transform data
-            addedEntry = TransformToEntry(data->currentTransform, data->saveData.baseFormKey);
-            spdlog::trace("AddedObjectsExporter: Using stored transform for {} (reference not loaded)", formKey);
-        }
+        // Convert to AddedObjectEntry using stored transform data
+        AddedObjectEntry addedEntry = TransformToEntry(data->currentTransform, data->saveData.baseFormKey);
 
         if (addedEntry.baseFormString.empty()) {
             spdlog::warn("AddedObjectsExporter: Could not create entry for {} (no base form)", formKey);
@@ -279,8 +249,7 @@ AddedObjectsExporter::GroupEntriesByCell(
     }
 
     if (skippedNoCell > 0) {
-        spdlog::info("AddedObjectsExporter: Skipped {} entries with no cell info (old save data or unloaded cells)",
-            skippedNoCell);
+        spdlog::trace("AddedObjectsExporter: Skipped {} entries with no stored cell info", skippedNoCell);
     }
 
     spdlog::trace("AddedObjectsExporter: Grouped {} entries into {} cells",

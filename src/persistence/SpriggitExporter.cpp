@@ -79,7 +79,7 @@ size_t SpriggitExporter::ExportAllChanges()
 std::unordered_map<RE::FormID, SpriggitExporter::CellExportData> SpriggitExporter::GroupEntriesByCell()
 {
     std::unordered_map<RE::FormID, CellExportData> grouped;
-    // Secondary map to look up by cellFormKey string (for entries without loaded cells)
+    // Secondary map to look up by cellFormKey string
     std::unordered_map<std::string, RE::FormID> cellKeyToFormId;
 
     auto* registry = ChangedObjectRegistry::GetSingleton();
@@ -90,92 +90,54 @@ std::unordered_map<RE::FormID, SpriggitExporter::CellExportData> SpriggitExporte
         const std::string& cellFormKey = data.saveData.cellFormKey;
 
         if (cellFormKey.empty()) {
-            // Fallback: try to look up the reference if cell info wasn't stored
-            // (for backwards compatibility with old save data)
-            RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
-            if (runtimeFormId == 0) {
-                spdlog::trace("SpriggitExporter: Could not resolve {} to runtime FormID and no stored cell info", formKey);
-                continue;
-            }
-
-            auto* form = RE::TESForm::LookupByID(runtimeFormId);
-            auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
-            if (!ref) {
-                spdlog::trace("SpriggitExporter: Could not get reference for {} (cell not loaded, no stored cell info)", formKey);
-                continue;
-            }
-
-            auto* cell = ref->GetParentCell();
-            if (!cell) {
-                spdlog::trace("SpriggitExporter: Reference {} has no parent cell", formKey);
-                continue;
-            }
-
-            RE::FormID cellFormId = cell->GetFormID();
-
-            // Initialize cell data if not already present
-            if (grouped.find(cellFormId) == grouped.end()) {
-                CellExportData cellData;
-                cellData.cell = cell;
-                cellData.cellFormKey = FormKeyUtil::BuildFormKey(cell);
-
-                const char* editorId = cell->GetFormEditorID();
-                if (editorId && editorId[0] != '\0') {
-                    cellData.cellEditorId = editorId;
-                }
-
-                CalculateBlockSubBlock(cell, cellData.block, cellData.subBlock);
-                grouped[cellFormId] = std::move(cellData);
-                cellKeyToFormId[grouped[cellFormId].cellFormKey] = cellFormId;
-            }
-
-            // Add entry to cell's list
-            grouped[cellFormId].entries.emplace_back(formKey, &data);
-        } else {
-            // Use stored cell info - no need to look up the reference!
-            // Check if we already have this cell in our map
-            auto keyIt = cellKeyToFormId.find(cellFormKey);
-            RE::FormID cellFormId;
-
-            if (keyIt != cellKeyToFormId.end()) {
-                cellFormId = keyIt->second;
-            } else {
-                // Resolve cell FormKey to runtime FormID
-                cellFormId = FormKeyUtil::ResolveToRuntimeFormID(cellFormKey);
-                if (cellFormId == 0) {
-                    spdlog::trace("SpriggitExporter: Could not resolve cell {} to runtime FormID", cellFormKey);
-                    continue;
-                }
-
-                // Initialize cell data
-                CellExportData cellData;
-                cellData.cellFormKey = cellFormKey;
-                cellData.cellEditorId = data.saveData.cellEditorId;
-
-                // Try to get the cell pointer if it's loaded (for CalculateBlockSubBlock)
-                auto* cellForm = RE::TESForm::LookupByID(cellFormId);
-                cellData.cell = cellForm ? cellForm->As<RE::TESObjectCELL>() : nullptr;
-
-                if (cellData.cell) {
-                    CalculateBlockSubBlock(cellData.cell, cellData.block, cellData.subBlock);
-                } else {
-                    // Cell not loaded - calculate block/subblock from FormID
-                    // For interior cells, use FormID-based calculation
-                    auto parsed = FormKeyUtil::ParseFormKey(cellFormKey);
-                    if (parsed) {
-                        RE::FormID localFormId = parsed->localFormId & 0x00FFFFFF;
-                        cellData.block = static_cast<int32_t>(localFormId % 10);
-                        cellData.subBlock = static_cast<int32_t>((localFormId / 10) % 10);
-                    }
-                }
-
-                grouped[cellFormId] = std::move(cellData);
-                cellKeyToFormId[cellFormKey] = cellFormId;
-            }
-
-            // Add entry to cell's list
-            grouped[cellFormId].entries.emplace_back(formKey, &data);
+            // No stored cell info - skip this entry
+            // This should only happen for corrupted data or very old saves
+            spdlog::trace("SpriggitExporter: Skipping {} - no stored cell info", formKey);
+            continue;
         }
+
+        // Check if we already have this cell in our map
+        auto keyIt = cellKeyToFormId.find(cellFormKey);
+        RE::FormID cellFormId;
+
+        if (keyIt != cellKeyToFormId.end()) {
+            cellFormId = keyIt->second;
+        } else {
+            // Resolve cell FormKey to runtime FormID
+            cellFormId = FormKeyUtil::ResolveToRuntimeFormID(cellFormKey);
+            if (cellFormId == 0) {
+                spdlog::trace("SpriggitExporter: Could not resolve cell {} to runtime FormID", cellFormKey);
+                continue;
+            }
+
+            // Initialize cell data from stored info
+            CellExportData cellData;
+            cellData.cellFormKey = cellFormKey;
+            cellData.cellEditorId = data.saveData.cellEditorId;
+
+            // Try to get the cell pointer if it's loaded (for CalculateBlockSubBlock)
+            auto* cellForm = RE::TESForm::LookupByID(cellFormId);
+            cellData.cell = cellForm ? cellForm->As<RE::TESObjectCELL>() : nullptr;
+
+            if (cellData.cell) {
+                CalculateBlockSubBlock(cellData.cell, cellData.block, cellData.subBlock);
+            } else {
+                // Cell not loaded - calculate block/subblock from FormID
+                // For interior cells, use FormID-based calculation
+                auto parsed = FormKeyUtil::ParseFormKey(cellFormKey);
+                if (parsed) {
+                    RE::FormID localFormId = parsed->localFormId & 0x00FFFFFF;
+                    cellData.block = static_cast<int32_t>(localFormId % 10);
+                    cellData.subBlock = static_cast<int32_t>((localFormId / 10) % 10);
+                }
+            }
+
+            grouped[cellFormId] = std::move(cellData);
+            cellKeyToFormId[cellFormKey] = cellFormId;
+        }
+
+        // Add entry to cell's list
+        grouped[cellFormId].entries.emplace_back(formKey, &data);
     }
 
     return grouped;

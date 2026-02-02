@@ -225,43 +225,12 @@ BaseObjectSwapperExporter::GroupEntriesByCell(
         }
 
         // Use stored cell info from the registry (captured at registration time)
-        std::string cellFormKey = data->saveData.cellFormKey;
-        std::string cellEditorId = data->saveData.cellEditorId;
+        const std::string& cellFormKey = data->saveData.cellFormKey;
+        const std::string& cellEditorId = data->saveData.cellEditorId;
 
         if (cellFormKey.empty()) {
-            // Fallback: try to look up the reference if cell info wasn't stored
-            // (for backwards compatibility with old save data)
-            RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
-            if (runtimeFormId == 0) {
-                spdlog::trace("BaseObjectSwapperExporter: Could not resolve {} to runtime FormID and no stored cell info", formKey);
-                skippedNoCell++;
-                continue;
-            }
-
-            auto* form = RE::TESForm::LookupByID(runtimeFormId);
-            auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
-            if (!ref) {
-                spdlog::trace("BaseObjectSwapperExporter: Could not get reference for {} (cell not loaded, no stored cell info)", formKey);
-                skippedNoCell++;
-                continue;
-            }
-
-            auto* cell = ref->GetParentCell();
-            if (!cell) {
-                spdlog::trace("BaseObjectSwapperExporter: Reference {} has no parent cell", formKey);
-                skippedNoCell++;
-                continue;
-            }
-
-            cellFormKey = FormKeyUtil::BuildFormKey(cell);
-            const char* editorId = cell->GetFormEditorID();
-            if (editorId && editorId[0] != '\0') {
-                cellEditorId = editorId;
-            }
-        }
-
-        if (cellFormKey.empty()) {
-            spdlog::trace("BaseObjectSwapperExporter: Could not determine cell for {}", formKey);
+            // No stored cell info - skip this entry
+            spdlog::trace("BaseObjectSwapperExporter: Skipping {} - no stored cell info", formKey);
             skippedNoCell++;
             continue;
         }
@@ -285,7 +254,7 @@ BaseObjectSwapperExporter::GroupEntriesByCell(
     }
 
     if (skippedNoCell > 0) {
-        spdlog::info("BaseObjectSwapperExporter: Skipped {} entries with no cell info (old save data or unloaded cells)",
+        spdlog::trace("BaseObjectSwapperExporter: Skipped {} entries with no stored cell info",
             skippedNoCell);
     }
 
