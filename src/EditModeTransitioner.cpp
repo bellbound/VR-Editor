@@ -24,9 +24,6 @@ void EditModeTransitioner::Initialize()
         return;
     }
 
-    // Register for frame callbacks (always, not just in edit mode)
-    FrameCallbackDispatcher::GetSingleton()->Register(this, false);
-
     // Register for trigger button presses
     auto* inputManager = InputManager::GetSingleton();
     if (inputManager->IsInitialized()) {
@@ -49,9 +46,6 @@ void EditModeTransitioner::Shutdown()
     if (!m_initialized) {
         return;
     }
-
-    // Unregister from frame callbacks
-    FrameCallbackDispatcher::GetSingleton()->Unregister(this);
 
     // Unregister input callback
     if (m_triggerCallbackId != InputManager::InvalidCallbackId) {

@@ -21,10 +21,6 @@ void DeferredCollisionUpdateManager::Initialize()
         return;
     }
 
-    // Register for frame callbacks - we need updates even outside edit mode
-    // to complete pending collision updates after player exits edit mode
-    FrameCallbackDispatcher::GetSingleton()->Register(this, false);
-
     m_initialized = true;
     spdlog::info("DeferredCollisionUpdateManager initialized");
 }
@@ -45,8 +41,10 @@ void DeferredCollisionUpdateManager::Shutdown()
     }
     m_pendingObjects.clear();
 
-    // Unregister from frame callbacks
-    FrameCallbackDispatcher::GetSingleton()->Unregister(this);
+    if (m_isRegistered) {
+        FrameCallbackDispatcher::GetSingleton()->Unregister(this);
+        m_isRegistered = false;
+    }
 
     m_initialized = false;
     spdlog::info("DeferredCollisionUpdateManager shutdown");
@@ -55,6 +53,10 @@ void DeferredCollisionUpdateManager::Shutdown()
 void DeferredCollisionUpdateManager::OnFrameUpdate(float deltaTime)
 {
     if (m_pendingObjects.empty()) {
+        if (m_isRegistered) {
+            FrameCallbackDispatcher::GetSingleton()->Unregister(this);
+            m_isRegistered = false;
+        }
         return;
     }
 
@@ -122,6 +124,11 @@ void DeferredCollisionUpdateManager::OnFrameUpdate(float deltaTime)
             ++i;
         }
     }
+
+    if (m_pendingObjects.empty() && m_isRegistered) {
+        FrameCallbackDispatcher::GetSingleton()->Unregister(this);
+        m_isRegistered = false;
+    }
 }
 
 bool DeferredCollisionUpdateManager::RegisterForDeferredUpdate(RE::TESObjectREFR* ref,
@@ -153,6 +160,7 @@ bool DeferredCollisionUpdateManager::RegisterForDeferredUpdate(RE::TESObjectREFR
     }
 
     // Add new pending object
+    bool wasEmpty = m_pendingObjects.empty();
     PendingObject pending;
     pending.ref = ref;
     pending.formId = ref->GetFormID();
@@ -162,6 +170,11 @@ bool DeferredCollisionUpdateManager::RegisterForDeferredUpdate(RE::TESObjectREFR
     pending.cooldownTimer = 0.0f;
 
     m_pendingObjects.push_back(pending);
+
+    if (wasEmpty && !m_isRegistered) {
+        FrameCallbackDispatcher::GetSingleton()->Register(this, false);
+        m_isRegistered = true;
+    }
 
     spdlog::info("DeferredCollisionUpdateManager: Registered {:08X} for deferred update (player is standing on it)",
         pending.formId);
@@ -191,6 +204,10 @@ void DeferredCollisionUpdateManager::ForceImmediateUpdate(RE::TESObjectREFR* ref
             it->formId);
         PerformCollisionUpdate(it->ref, it->finalTransform);
         m_pendingObjects.erase(it);
+        if (m_pendingObjects.empty() && m_isRegistered) {
+            FrameCallbackDispatcher::GetSingleton()->Unregister(this);
+            m_isRegistered = false;
+        }
     }
 }
 
@@ -205,6 +222,10 @@ void DeferredCollisionUpdateManager::ClearAll()
         }
     }
     m_pendingObjects.clear();
+    if (m_isRegistered) {
+        FrameCallbackDispatcher::GetSingleton()->Unregister(this);
+        m_isRegistered = false;
+    }
 }
 
 bool DeferredCollisionUpdateManager::IsPlayerStandingOn(RE::TESObjectREFR* ref) const

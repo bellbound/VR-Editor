@@ -98,6 +98,7 @@ private:
 
     std::vector<PendingObject> m_pendingObjects;
     bool m_initialized = false;
+    bool m_isRegistered = false;
 };
 
 } // namespace Grab
