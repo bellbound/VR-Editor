@@ -789,7 +789,8 @@ void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const
         // to the grid (e.g., 0°, 15°, 30°...) ensuring alignment with cell/world cardinal axes
         ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
             obj, displayCenter, smoothedAngle, shouldSnapToGround,
-            m_snapController.IsEnabled(), m_snapController.GetRotationGridDegrees());
+            m_snapController.IsEnabled() && m_snapController.IsRotationSnappingEnabled(),
+            m_snapController.GetRotationGridDegrees());
 
         // Store whether this object was ground-snapped for use in finalization
         obj.wasGroundSnapped = computed.groundSnapped;
@@ -884,7 +885,8 @@ void RemoteGrabController::RecordActions()
         // Grid settings ensure final recorded rotation matches what user saw on screen
         ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
             obj, smoothed.translate, smoothedAngle, obj.wasGroundSnapped,
-            m_snapController.IsEnabled(), m_snapController.GetRotationGridDegrees());
+            m_snapController.IsEnabled() && m_snapController.IsRotationSnappingEnabled(),
+            m_snapController.GetRotationGridDegrees());
 
         // Apply accumulated left-hand rotation (group rotation around center)
         if (hasLeftHandRotation) {
@@ -978,7 +980,8 @@ void RemoteGrabController::FinalizePositions()
         // Grid settings ensure finalized rotation matches what user saw on screen
         ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
             obj, smoothed.translate, smoothedAngle, obj.wasGroundSnapped,
-            m_snapController.IsEnabled(), m_snapController.GetRotationGridDegrees());
+            m_snapController.IsEnabled() && m_snapController.IsRotationSnappingEnabled(),
+            m_snapController.GetRotationGridDegrees());
 
         // Apply accumulated left-hand rotation (group rotation around center)
         if (hasLeftHandRotation) {

@@ -9,7 +9,7 @@ namespace Config {
 ///
 /// Naming convention:
 /// - k prefix for constants
-/// - Section prefix matches INI section (General, Controls, Persistence)
+/// - Section prefix matches INI section (General, Controls, Persistence, Grid)
 /// - Descriptive name in PascalCase
 ///
 /// Key format in INI: "Section:KeyName" -> [Section] KeyName=value
@@ -47,6 +47,25 @@ namespace Options {
     /// Type: bool (stored as int 0/1)
     /// Default: true (1)
     constexpr std::string_view kQuickEditEnabled = "Controls:bQuickEditEnabled";
+
+    // =========================================================================
+    // [Grid] Section - Snap-to-grid settings
+    // =========================================================================
+
+    /// Position snap grid size in game units (1 meter ~ 70 units).
+    /// Type: float
+    /// Default: 20.0
+    constexpr std::string_view kPositionGridSize = "Grid:fPositionGridSize";
+
+    /// Whether Snap to Grid also snaps rotation to fixed stops.
+    /// Type: bool (stored as int 0/1)
+    /// Default: true (1)
+    constexpr std::string_view kRotationSnappingEnabled = "Grid:bRotationSnappingEnabled";
+
+    /// Number of rotation snap stops around a full circle (e.g., 24 = 15°).
+    /// Type: int
+    /// Default: 24
+    constexpr std::string_view kRotationSnappingStops = "Grid:iRotationSnappingStops";
 
     // =========================================================================
     // [Persistence] Section - Save/export settings

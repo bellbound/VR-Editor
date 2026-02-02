@@ -1,12 +1,72 @@
 #include "SnapToGridController.h"
+#include "../config/ConfigOptions.h"
+#include "../config/ConfigStorage.h"
 #include "../util/PositioningUtil.h"
 #include "../util/RotationMath.h"
+#include <algorithm>
 #include <cmath>
 
 namespace Grab {
 
 // Bring rotation math utilities into scope
 using Util::RotationMath::ExtractZRotation;
+
+namespace {
+
+float ClampPositionGridSize(float size)
+{
+    return std::clamp(size, 5.0f, 128.0f);
+}
+
+int ClampRotationSnapStops(int stops)
+{
+    return std::clamp(stops, 1, 360);
+}
+
+float GetPositionGridSizeFromConfig()
+{
+    auto* config = Config::ConfigStorage::GetSingleton();
+    if (!config || !config->IsInitialized()) {
+        return SnapToGridController::kDefaultPositionGridSize;
+    }
+
+    float size = config->GetFloat(Config::Options::kPositionGridSize,
+        SnapToGridController::kDefaultPositionGridSize);
+    return ClampPositionGridSize(size);
+}
+
+bool GetRotationSnappingEnabledFromConfig()
+{
+    auto* config = Config::ConfigStorage::GetSingleton();
+    if (!config || !config->IsInitialized()) {
+        return true;
+    }
+
+    return config->GetInt(Config::Options::kRotationSnappingEnabled, 1) != 0;
+}
+
+int GetRotationSnapStopsFromConfig()
+{
+    auto* config = Config::ConfigStorage::GetSingleton();
+    if (!config || !config->IsInitialized()) {
+        return SnapToGridController::kDefaultRotationSnapStops;
+    }
+
+    int stops = config->GetInt(Config::Options::kRotationSnappingStops,
+        SnapToGridController::kDefaultRotationSnapStops);
+    return ClampRotationSnapStops(stops);
+}
+
+float GetRotationGridDegreesFromConfig()
+{
+    int stops = GetRotationSnapStopsFromConfig();
+    if (stops <= 0) {
+        stops = SnapToGridController::kDefaultRotationSnapStops;
+    }
+    return 360.0f / static_cast<float>(stops);
+}
+
+} // namespace
 
 void SnapToGridController::SetEnabled(bool enabled)
 {
@@ -18,32 +78,53 @@ bool SnapToGridController::IsEnabled() const
     return m_enabled;
 }
 
+bool SnapToGridController::IsRotationSnappingEnabled() const
+{
+    return GetRotationSnappingEnabledFromConfig();
+}
+
 void SnapToGridController::SetPositionGridSize(float size)
 {
-    m_positionGridSize = size;
+    float clamped = ClampPositionGridSize(size);
+    auto* config = Config::ConfigStorage::GetSingleton();
+    if (config && config->IsInitialized()) {
+        config->SetFloat(Config::Options::kPositionGridSize, clamped);
+    }
+    m_positionGridSize = clamped;
 }
 
 void SnapToGridController::SetRotationGridDegrees(float degrees)
 {
-    m_rotationGridDegrees = degrees;
+    if (degrees <= 0.0f) {
+        return;
+    }
+
+    int stops = static_cast<int>(std::round(360.0f / degrees));
+    stops = ClampRotationSnapStops(stops);
+    auto* config = Config::ConfigStorage::GetSingleton();
+    if (config && config->IsInitialized()) {
+        config->SetInt(Config::Options::kRotationSnappingStops, stops);
+    }
+    m_rotationGridDegrees = 360.0f / static_cast<float>(stops);
 }
 
 float SnapToGridController::GetPositionGridSize() const
 {
-    return m_positionGridSize;
+    return GetPositionGridSizeFromConfig();
 }
 
 float SnapToGridController::GetRotationGridDegrees() const
 {
-    return m_rotationGridDegrees;
+    return GetRotationGridDegreesFromConfig();
 }
 
 float SnapToGridController::GetEffectivePositionGridSize() const
 {
+    float gridSize = GetPositionGridSizeFromConfig();
     if (m_gridOverride.active) {
-        return m_positionGridSize * m_gridOverride.scale;
+        return gridSize * m_gridOverride.scale;
     }
-    return m_positionGridSize;
+    return gridSize;
 }
 
 float SnapToGridController::GetEffectiveRotationOffset() const
@@ -91,6 +172,9 @@ GridOverride SnapToGridController::ComputeGridOverride(
 {
     GridOverride result;
 
+    float positionGridSize = GetPositionGridSizeFromConfig();
+    float rotationGridDegrees = GetRotationGridDegreesFromConfig();
+
     // Calculate 2D distance (horizontal plane is most common for alignment)
     float dx = posB.x - posA.x;
     float dy = posB.y - posA.y;
@@ -110,15 +194,15 @@ GridOverride SnapToGridController::ComputeGridOverride(
     }
 
     // Find the number of grid steps that best fits the distance
-    // We want n such that (distance / n) is as close to kDefaultPositionGridSize as possible
-    int n = static_cast<int>(std::round(distance / kDefaultPositionGridSize));
+    // We want n such that (distance / n) is as close to configured grid size as possible
+    int n = static_cast<int>(std::round(distance / positionGridSize));
     if (n < 1) n = 1;
 
     // Calculate the effective grid size
     float effectiveGridSize = distance / static_cast<float>(n);
 
     // Scale is ratio of effective grid size to default
-    result.scale = effectiveGridSize / kDefaultPositionGridSize;
+    result.scale = effectiveGridSize / positionGridSize;
 
     // Use posA as the grid origin offset
     // This ensures posA lies exactly on a grid point
@@ -126,7 +210,7 @@ GridOverride SnapToGridController::ComputeGridOverride(
 
     // For rotation: offset the rotation grid so one step aligns with rotationA
     // Calculate the remainder when rotationA is divided by rotation grid step
-    float rotationGridRad = kDefaultRotationGridDegrees * (3.14159265f / 180.0f);
+    float rotationGridRad = rotationGridDegrees * (3.14159265f / 180.0f);
     result.rotationOffset = std::fmod(rotationA, rotationGridRad);
     // Normalize to [-half_step, +half_step] for consistent snapping
     if (result.rotationOffset > rotationGridRad / 2.0f) {
@@ -157,9 +241,11 @@ SnapToGridController::SnapResult SnapToGridController::ComputeSmoothedSnap(
     // Calculate snap target based on whether grid override is active
     RE::NiPoint3 snapTargetCenter;
 
+    float positionGridSize = GetPositionGridSizeFromConfig();
+
     if (m_gridOverride.active) {
         // Grid override: snap relative to offset with scaled grid size
-        float effectiveGridSize = m_positionGridSize * m_gridOverride.scale;
+        float effectiveGridSize = positionGridSize * m_gridOverride.scale;
 
         // Snap position relative to offset
         RE::NiPoint3 relativePos = {
@@ -177,7 +263,7 @@ SnapToGridController::SnapResult SnapToGridController::ComputeSmoothedSnap(
         };
     } else {
         // Default: snap to world-aligned grid cells
-        snapTargetCenter = SnapPositionToGrid(rawPosition, m_positionGridSize);
+        snapTargetCenter = SnapPositionToGrid(rawPosition, positionGridSize);
     }
 
     // Initialize snap smoother if this is the first frame with snap enabled

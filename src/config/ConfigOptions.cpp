@@ -53,12 +53,28 @@ void RegisterConfigOptions()
     config->RegisterIntOption(Options::kCreateSpriggitFiles, 0);
 
     // =========================================================================
+    // [Grid] Section - Snap-to-grid settings
+    // =========================================================================
+
+    // Position snap grid size in game units (1 meter ~ 70 units).
+    // Default: 20.0
+    config->RegisterFloatOption(Options::kPositionGridSize, 20.0f);
+
+    // Whether Snap to Grid also snaps rotation to fixed stops.
+    // Default: true (1)
+    config->RegisterIntOption(Options::kRotationSnappingEnabled, 1);
+
+    // Number of rotation snap stops around a full circle (e.g., 24 = 15°).
+    // Default: 24
+    config->RegisterIntOption(Options::kRotationSnappingStops, 24);
+
+    // =========================================================================
     // Select Options (dropdown menus)
     // =========================================================================
     // Register any select/dropdown options here. Example:
     // config->RegisterSelectOptions("Controls:sGrabMode", {"Raycast", "Sphere", "Direct"}, "Raycast");
 
-    spdlog::info("ConfigOptions: Registered {} options", 5);
+    spdlog::info("ConfigOptions: Registered {} options", 8);
 }
 
 } // namespace Config
