@@ -14,8 +14,8 @@
 
 namespace Gallery {
 
-// Target size for gallery UI mesh previews (in game units)
-constexpr float GALLERY_TARGET_SIZE = 15.0f;
+// Target size for gallery UI mesh previews 
+constexpr float GALLERY_TARGET_SIZE = 60.0f;
 // Maximum scale-up to prevent tiny objects from becoming huge
 constexpr float MAX_SCALE_UP = 5.0f;
 

@@ -5,5 +5,5 @@ param(
     [switch]$Reconfigure
 )
 $mainScript = Join-Path $PSScriptRoot "..\..\build-skse-mods.ps1"
-& $mainScript --mod in-game-patcher-vr -Config $Config -Clean:$Clean -Reconfigure:$Reconfigure
+& $mainScript -Mod in-game-patcher-vr -Config $Config -Clean:$Clean -Reconfigure:$Reconfigure
 exit $LASTEXITCODE

@@ -138,11 +138,18 @@ public:
 
     void Show(bool isLeftHand)
     {
-        if (!m_initialized) return;
-
         if (IsMenuOpen()) return;
 
-        if (!m_menuSetup) return;
+        // Lazy initialization - setup menu on first show
+        if (!m_menuSetup) {
+            if (!MenuStateManager::GetSingleton()->EnsureGalleryMenuReady()) {
+                spdlog::error("GalleryMenu::Show - Failed to initialize menu");
+                RE::DebugNotification("[In-Game Patcher] Gallery menu failed to initialize");
+                return;
+            }
+        }
+
+        if (!m_initialized) return;
 
         spdlog::info("GalleryMenu::Show - Opening menu at {} hand for positioning",
             isLeftHand ? "left" : "right");

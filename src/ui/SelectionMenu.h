@@ -170,7 +170,7 @@ public:
         if (m_bigToolRow) {
             m_bigToolRow->SetOrigin(P3DUI::VerticalOrigin::Center, P3DUI::HorizontalOrigin::Center);
             root->AddChild(m_bigToolRow);
-            m_bigToolRow->SetLocalPosition(0, 0, -7.0f);  // Position below the wheel
+            m_bigToolRow->SetLocalPosition(0, 0, -8.0f);  // Position below the wheel
         }
 
         // === Create Tool Row (using ColumnGrid with single row) ===
@@ -205,10 +205,18 @@ public:
     // Show the menu at the specified hand position
     void ShowAtHand(bool isLeftHand)
     {
-        if (!m_initialized) return;
         if (IsMenuOpen()) return;
 
-        if (!m_menuSetup) return;
+        // Lazy initialization - setup menu on first show
+        if (!m_menuSetup) {
+            if (!MenuStateManager::GetSingleton()->EnsureSelectionMenuReady()) {
+                spdlog::error("SelectionMenu::ShowAtHand - Failed to initialize menu");
+                RE::DebugNotification("[In-Game Patcher] Menu failed to initialize");
+                return;
+            }
+        }
+
+        if (!m_initialized) return;
 
         // Remember which hand opened the menu
         m_menuOpenedByLeftHand = isLeftHand;
@@ -651,19 +659,19 @@ private:
 
         m_contextDependentWheel->Clear();
 
-        // Close handle (anchor) - central orb
-        P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("close_handle");
-        closeConfig.modelPath = "meshes\\3DUI\\orb.nif";
-        closeConfig.scale = 1.02f;
-        closeConfig.facingMode = P3DUI::FacingMode::None;
-        closeConfig.isAnchorHandle = true;
+        // Empty element - placeholder to maintain wheel layout
+        P3DUI::ElementConfig emptyConfig = P3DUI::ElementConfig::Default("empty_center");
+        emptyConfig.modelPath = "meshes/3DUI/empty.nif";
+        emptyConfig.scale = 1.1f;
+        emptyConfig.facingMode = P3DUI::FacingMode::None;
+        emptyConfig.isAnchorHandle = true;
 
-        auto* closeHandle = m_api->CreateElement(closeConfig);
-        if (closeHandle) {
-            m_contextDependentWheel->AddChild(closeHandle);
+        auto* emptyElement = m_api->CreateElement(emptyConfig);
+        if (emptyElement) {
+            m_contextDependentWheel->AddChild(emptyElement);
         }
 
-        spdlog::info("SelectionMenu::PopulateHiddenModeWheel - Added close handle orb");
+        spdlog::info("SelectionMenu::PopulateHiddenModeWheel - Added empty center placeholder");
     }
 
     // Populate the context dependent scroll wheel for selection mode
@@ -673,23 +681,23 @@ private:
 
         m_contextDependentWheel->Clear();
 
-        // Close handle (anchor) - always first
-        P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("close_handle");
-        closeConfig.modelPath = "meshes\\3DUI\\orb.nif";
-        closeConfig.scale = 1.02f;
-        closeConfig.facingMode = P3DUI::FacingMode::None;
-        closeConfig.isAnchorHandle = true;
+        // Empty element - placeholder to maintain wheel layout
+        P3DUI::ElementConfig emptyConfig = P3DUI::ElementConfig::Default("empty_center");
+        emptyConfig.modelPath = "meshes/3DUI/empty.nif";
+        emptyConfig.scale = 1.1f;
+        emptyConfig.facingMode = P3DUI::FacingMode::None;
+        emptyConfig.isAnchorHandle = true;
 
-        auto* closeHandle = m_api->CreateElement(closeConfig);
-        if (closeHandle) {
-            m_contextDependentWheel->AddChild(closeHandle);
+        auto* emptyElement = m_api->CreateElement(emptyConfig);
+        if (emptyElement) {
+            m_contextDependentWheel->AddChild(emptyElement);
         }
 
         // Copy/Duplicate button
         P3DUI::ElementConfig copyConfig = P3DUI::ElementConfig::Default("action_copy");
         copyConfig.texturePath = "textures\\VRBuildMode\\copy.dds";
         copyConfig.tooltip = L"Duplicate";
-        copyConfig.scale = 1.02f;
+        copyConfig.scale = 1.1f;
         copyConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* copyButton = m_api->CreateElement(copyConfig);
@@ -701,7 +709,7 @@ private:
         P3DUI::ElementConfig deleteConfig = P3DUI::ElementConfig::Default("action_delete");
         deleteConfig.texturePath = "textures\\VRBuildMode\\trash.dds";
         deleteConfig.tooltip = L"Delete";
-        deleteConfig.scale = 1.02f;
+        deleteConfig.scale = 1.1f;
         deleteConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* deleteButton = m_api->CreateElement(deleteConfig);
@@ -713,7 +721,7 @@ private:
         P3DUI::ElementConfig resetRotConfig = P3DUI::ElementConfig::Default("action_reset_rotation");
         resetRotConfig.texturePath = "textures\\VRBuildMode\\reset-rotation.dds";
         resetRotConfig.tooltip = L"Reset Rotation";
-        resetRotConfig.scale = 1.02f;
+        resetRotConfig.scale = 1.1f;
         resetRotConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* resetRotButton = m_api->CreateElement(resetRotConfig);
@@ -736,7 +744,7 @@ private:
                 ? "textures\\VRBuildMode\\save_highlight.dds"
                 : "textures\\VRBuildMode\\save.dds";
             galleryActionConfig.tooltip = isInGallery ? L"Remove from Gallery" : L"Save to Gallery";
-            galleryActionConfig.scale = 1.02f;
+            galleryActionConfig.scale = 1.1f;
             galleryActionConfig.facingMode = P3DUI::FacingMode::None;
 
             m_saveToGalleryButton = m_api->CreateElement(galleryActionConfig);
@@ -774,7 +782,7 @@ private:
 
         // === Big Tool Row (Undo/Redo) ===
         constexpr float bigButtonScale = 1.53f;
-        constexpr float bigButtonHoverThreshold = 14.4f;  // 1.8x default (10.0)
+        constexpr float bigButtonHoverThreshold = 12.0f;
 
         // Undo button (big)
         P3DUI::ElementConfig undoConfig = P3DUI::ElementConfig::Default("tool_undo");
@@ -787,6 +795,18 @@ private:
         auto* undoButton = m_api->CreateElement(undoConfig);
         if (undoButton) {
             m_bigToolRow->AddChild(undoButton);
+        }
+
+        // Close handle (orb) - central anchor between undo/redo
+        P3DUI::ElementConfig orbConfig = P3DUI::ElementConfig::Default("close_handle");
+        orbConfig.modelPath = "meshes\\3DUI\\orb.nif";
+        orbConfig.scale = 1.1f;
+        orbConfig.facingMode = P3DUI::FacingMode::None;
+        orbConfig.isAnchorHandle = true;
+
+        auto* closeHandle = m_api->CreateElement(orbConfig);
+        if (closeHandle) {
+            m_bigToolRow->AddChild(closeHandle);
         }
 
         // Redo button (big)
@@ -808,7 +828,7 @@ private:
         P3DUI::ElementConfig closeConfig = P3DUI::ElementConfig::Default("tool_close");
         closeConfig.texturePath = "textures\\VRBuildMode\\close.dds";
         closeConfig.tooltip = L"Exit Edit Mode";
-        closeConfig.scale = 1.02f;
+        closeConfig.scale = 1.1f;
         closeConfig.facingMode = P3DUI::FacingMode::None;
 
         auto* closeButton = m_api->CreateElement(closeConfig);
@@ -824,7 +844,7 @@ private:
             P3DUI::ElementConfig galleryConfig = P3DUI::ElementConfig::Default("tool_gallery");
             galleryConfig.texturePath = "textures\\VRBuildMode\\gallery.dds";
             galleryConfig.tooltip = L"Open Gallery";
-            galleryConfig.scale = 1.02f;
+            galleryConfig.scale = 1.1f;
             galleryConfig.facingMode = P3DUI::FacingMode::None;
 
             m_galleryButton = m_api->CreateElement(galleryConfig);
@@ -840,7 +860,7 @@ private:
             ? "textures\\VRBuildMode\\group-move_highlight.dds"
             : "textures\\VRBuildMode\\group-move.dds";
         groupMoveConfig.tooltip = L"Auto-select touching physics objects";
-        groupMoveConfig.scale = 1.02f;
+        groupMoveConfig.scale = 1.1f;
         groupMoveConfig.facingMode = P3DUI::FacingMode::None;
 
         m_groupMoveButton = m_api->CreateElement(groupMoveConfig);
@@ -855,7 +875,7 @@ private:
             ? "textures\\VRBuildMode\\snap-to-grid_highlight.dds"
             : "textures\\VRBuildMode\\snap-to-grid.dds";
         snapToGridConfig.tooltip = L"Snap to grid";
-        snapToGridConfig.scale = 1.02f;
+        snapToGridConfig.scale = 1.1f;
         snapToGridConfig.facingMode = P3DUI::FacingMode::None;
 
         m_snapToGridButton = m_api->CreateElement(snapToGridConfig);
@@ -875,7 +895,7 @@ private:
             bool hasOverride = Grab::RemoteGrabController::GetSingleton()->GetSnapController().HasGridOverride();
 
             P3DUI::ElementConfig gridAlignConfig = P3DUI::ElementConfig::Default("tool_grid_align");
-            gridAlignConfig.scale = 1.02f;
+            gridAlignConfig.scale = 1.1f;
             gridAlignConfig.facingMode = P3DUI::FacingMode::None;
 
             if (hasOverride) {
