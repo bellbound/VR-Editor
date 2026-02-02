@@ -2,6 +2,7 @@
 
 #include "../interfaces/ThreeDUIInterface001.h"
 #include "../log.h"
+#include "../util/MenuChecker.h"
 
 // MenuStateManager: Owns menu roots and initializes menus during PostLoadGame.
 class MenuStateManager
@@ -16,7 +17,8 @@ public:
 
     bool IsSelectionBlockingMenuOpen() const
     {
-        return m_selectionRoot && m_selectionRoot->IsVisible();
+        return MenuChecker::IsGameStopped()
+            || (m_selectionRoot && m_selectionRoot->IsVisible());
     }
 
 private:
