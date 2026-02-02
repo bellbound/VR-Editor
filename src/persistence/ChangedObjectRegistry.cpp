@@ -1,6 +1,7 @@
 #include "ChangedObjectRegistry.h"
 #include "FormKeyUtil.h"
 #include "../log.h"
+#include <RE/T/TESObjectCELL.h>
 
 namespace Persistence {
 
@@ -42,10 +43,18 @@ void ChangedObjectRegistry::RegisterIfNew(RE::TESObjectREFR* ref,
     data.firstChangeActionId = actionId;
     data.createdThisSession = true;
 
+    // Capture cell info while we have access to the loaded reference
+    if (auto* cell = ref->GetParentCell()) {
+        data.saveData.cellFormKey = FormKeyUtil::BuildFormKey(cell);
+        if (const char* editorId = cell->GetFormEditorID(); editorId && editorId[0] != '\0') {
+            data.saveData.cellEditorId = editorId;
+        }
+    }
+
     m_entries.emplace(formKey, std::move(data));
 
-    spdlog::info("ChangedObjectRegistry: Registered {} (first change: action {}, timestamp: {})",
-        formKey, actionId.Value(), data.saveData.timestamp);
+    spdlog::info("ChangedObjectRegistry: Registered {} (cell: {}, first change: action {}, timestamp: {})",
+        formKey, data.saveData.cellFormKey, actionId.Value(), data.saveData.timestamp);
 }
 
 void ChangedObjectRegistry::RegisterDeletedIfNew(RE::TESObjectREFR* ref,
@@ -65,6 +74,16 @@ void ChangedObjectRegistry::RegisterDeletedIfNew(RE::TESObjectREFR* ref,
         spdlog::trace("ChangedObjectRegistry: Using dynamic form key for deleted object: {}", formKey);
     }
 
+    // Capture cell info while we have access to the loaded reference
+    std::string cellFormKey;
+    std::string cellEditorId;
+    if (auto* cell = ref->GetParentCell()) {
+        cellFormKey = FormKeyUtil::BuildFormKey(cell);
+        if (const char* editorId = cell->GetFormEditorID(); editorId && editorId[0] != '\0') {
+            cellEditorId = editorId;
+        }
+    }
+
     std::unique_lock lock(m_mutex);
 
     // Only register if not already present
@@ -81,6 +100,12 @@ void ChangedObjectRegistry::RegisterDeletedIfNew(RE::TESObjectREFR* ref,
             }
         }
 
+        // Update cell info if not already set (may have been loaded from save without it)
+        if (existing.saveData.cellFormKey.empty() && !cellFormKey.empty()) {
+            existing.saveData.cellFormKey = cellFormKey;
+            existing.saveData.cellEditorId = cellEditorId;
+        }
+
         spdlog::trace("ChangedObjectRegistry: {} already registered, marked as deleted", formKey);
         return;
     }
@@ -89,6 +114,8 @@ void ChangedObjectRegistry::RegisterDeletedIfNew(RE::TESObjectREFR* ref,
     data.saveData.formKeyString = formKey;
     data.saveData.originalTransform = originalTransform;
     data.saveData.wasDeleted = true;
+    data.saveData.cellFormKey = cellFormKey;
+    data.saveData.cellEditorId = cellEditorId;
     data.saveData.timestamp = std::chrono::duration_cast<std::chrono::seconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     data.firstChangeActionId = actionId;
@@ -104,8 +131,8 @@ void ChangedObjectRegistry::RegisterDeletedIfNew(RE::TESObjectREFR* ref,
 
     m_entries.emplace(formKey, std::move(data));
 
-    spdlog::info("ChangedObjectRegistry: Registered deleted {} (base: {}, first change: action {}, timestamp: {})",
-        formKey, data.saveData.baseFormKey, actionId.Value(), data.saveData.timestamp);
+    spdlog::info("ChangedObjectRegistry: Registered deleted {} (cell: {}, base: {}, first change: action {}, timestamp: {})",
+        formKey, data.saveData.cellFormKey, data.saveData.baseFormKey, actionId.Value(), data.saveData.timestamp);
 }
 
 void ChangedObjectRegistry::RegisterCreatedObject(RE::TESObjectREFR* ref,
@@ -124,6 +151,16 @@ void ChangedObjectRegistry::RegisterCreatedObject(RE::TESObjectREFR* ref,
         spdlog::info("ChangedObjectRegistry: Using dynamic form key for created object: {}", formKey);
     }
 
+    // Capture cell info while we have access to the loaded reference
+    std::string cellFormKey;
+    std::string cellEditorId;
+    if (auto* cell = ref->GetParentCell()) {
+        cellFormKey = FormKeyUtil::BuildFormKey(cell);
+        if (const char* editorId = cell->GetFormEditorID(); editorId && editorId[0] != '\0') {
+            cellEditorId = editorId;
+        }
+    }
+
     std::unique_lock lock(m_mutex);
 
     // Created objects should never already exist in registry
@@ -137,6 +174,8 @@ void ChangedObjectRegistry::RegisterCreatedObject(RE::TESObjectREFR* ref,
     data.saveData.originalTransform = transform;
     data.saveData.wasDeleted = false;
     data.saveData.wasCreated = true;  // Mark as created by this mod
+    data.saveData.cellFormKey = cellFormKey;
+    data.saveData.cellEditorId = cellEditorId;
     data.saveData.timestamp = std::chrono::duration_cast<std::chrono::seconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     data.firstChangeActionId = actionId;
@@ -156,8 +195,8 @@ void ChangedObjectRegistry::RegisterCreatedObject(RE::TESObjectREFR* ref,
 
     m_entries.emplace(formKey, std::move(data));
 
-    spdlog::info("ChangedObjectRegistry: Registered created object {} (base: {}, action {}, timestamp: {})",
-        formKey, data.saveData.baseFormKey, actionId.Value(), data.saveData.timestamp);
+    spdlog::info("ChangedObjectRegistry: Registered created object {} (cell: {}, base: {}, action {}, timestamp: {})",
+        formKey, data.saveData.cellFormKey, data.saveData.baseFormKey, actionId.Value(), data.saveData.timestamp);
 }
 
 void ChangedObjectRegistry::OnActionUndone(const Util::ActionId& undoneActionId)

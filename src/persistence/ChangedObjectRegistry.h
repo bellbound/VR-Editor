@@ -22,6 +22,8 @@ struct ChangedObjectSaveGameData {
     std::string formKeyString;           // "0x10C0E3~Skyrim.esm" - stable across sessions
     RE::NiTransform originalTransform;   // Transform before any modifications
     std::string baseFormKey;             // Base form key (for created/deleted objects)
+    std::string cellFormKey;             // Parent cell FormKey (captured at registration time)
+    std::string cellEditorId;            // Parent cell editor ID (captured at registration time)
     bool wasDeleted = false;             // True if object is currently "deleted"
     bool wasCreated = false;             // True if object was created by this mod (e.g., via copy)
     bool pendingHardDelete = false;       // True if dynamic ref needs SetDelete() on next load

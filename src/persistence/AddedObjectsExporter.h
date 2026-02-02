@@ -43,6 +43,10 @@ public:
     // Handles rotation extraction and metadata population
     static AddedObjectEntry ReferenceToEntry(RE::TESObjectREFR* ref, RE::FormID baseFormId);
 
+    // Convert a stored NiTransform to an AddedObjectEntry
+    // Used when reference is not loaded (cell unloaded)
+    static AddedObjectEntry TransformToEntry(const RE::NiTransform& transform, const std::string& baseFormKey);
+
     // Populate metadata fields for an entry by looking up the base form
     static void PopulateEntryMetadata(AddedObjectEntry& entry);
 

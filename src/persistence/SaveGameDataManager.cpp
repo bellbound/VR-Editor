@@ -157,6 +157,16 @@ void SaveGameDataManager::OnSave(SKSE::SerializationInterface* intfc)
             return;
         }
 
+        // v3: Write cell info (captured at registration time for unloaded cell support)
+        if (!WriteString(intfc, save.cellFormKey)) {
+            spdlog::error("SaveGameDataManager: Failed to write cellFormKey for entry {}", written);
+            return;
+        }
+        if (!WriteString(intfc, save.cellEditorId)) {
+            spdlog::error("SaveGameDataManager: Failed to write cellEditorId for entry {}", written);
+            return;
+        }
+
         written++;
     }
 
@@ -358,6 +368,21 @@ void SaveGameDataManager::OnLoad(SKSE::SerializationInterface* intfc)
                 saveData.timestamp = std::chrono::duration_cast<std::chrono::seconds>(
                     std::chrono::system_clock::now().time_since_epoch()).count();
             }
+
+            // Read cell info (version 3+)
+            // v2 saves don't have cell info - will be empty, triggering runtime lookup fallback
+            if (version >= 3) {
+                if (!ReadString(intfc, saveData.cellFormKey)) {
+                    spdlog::error("SaveGameDataManager: Failed to read cellFormKey for entry {}", i);
+                    return;
+                }
+                if (!ReadString(intfc, saveData.cellEditorId)) {
+                    spdlog::error("SaveGameDataManager: Failed to read cellEditorId for entry {}", i);
+                    return;
+                }
+            }
+            // Note: for version < 3, cellFormKey and cellEditorId remain empty (default)
+            // The exporters will fall back to runtime lookup for these legacy entries
 
             entries.push_back(std::move(saveData));
         }

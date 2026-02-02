@@ -3,6 +3,7 @@
 #include "../log.h"
 #include <RE/T/TESDataHandler.h>
 #include <RE/T/TESForm.h>
+#include <RE/T/TESObjectCELL.h>
 #include <RE/T/TESObjectREFR.h>
 #include <fstream>
 #include <sstream>
@@ -78,51 +79,103 @@ size_t SpriggitExporter::ExportAllChanges()
 std::unordered_map<RE::FormID, SpriggitExporter::CellExportData> SpriggitExporter::GroupEntriesByCell()
 {
     std::unordered_map<RE::FormID, CellExportData> grouped;
+    // Secondary map to look up by cellFormKey string (for entries without loaded cells)
+    std::unordered_map<std::string, RE::FormID> cellKeyToFormId;
 
     auto* registry = ChangedObjectRegistry::GetSingleton();
     const auto& allEntries = registry->GetAllEntries();
 
     for (const auto& [formKey, data] : allEntries) {
-        // Resolve the reference to get its parent cell
-        RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
-        if (runtimeFormId == 0) {
-            spdlog::trace("SpriggitExporter: Could not resolve {} to runtime FormID", formKey);
-            continue;
-        }
+        // Use stored cell info from the registry (captured at registration time)
+        const std::string& cellFormKey = data.saveData.cellFormKey;
 
-        auto* form = RE::TESForm::LookupByID(runtimeFormId);
-        auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
-        if (!ref) {
-            spdlog::trace("SpriggitExporter: Could not get reference for {}", formKey);
-            continue;
-        }
-
-        // Get parent cell
-        auto* cell = ref->GetParentCell();
-        if (!cell) {
-            spdlog::trace("SpriggitExporter: Reference {} has no parent cell", formKey);
-            continue;
-        }
-
-        RE::FormID cellFormId = cell->GetFormID();
-
-        // Initialize cell data if not already present
-        if (grouped.find(cellFormId) == grouped.end()) {
-            CellExportData cellData;
-            cellData.cell = cell;
-            cellData.cellFormKey = FormKeyUtil::BuildFormKey(cell);
-
-            const char* editorId = cell->GetFormEditorID();
-            if (editorId && editorId[0] != '\0') {
-                cellData.cellEditorId = editorId;
+        if (cellFormKey.empty()) {
+            // Fallback: try to look up the reference if cell info wasn't stored
+            // (for backwards compatibility with old save data)
+            RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
+            if (runtimeFormId == 0) {
+                spdlog::trace("SpriggitExporter: Could not resolve {} to runtime FormID and no stored cell info", formKey);
+                continue;
             }
 
-            CalculateBlockSubBlock(cell, cellData.block, cellData.subBlock);
-            grouped[cellFormId] = std::move(cellData);
-        }
+            auto* form = RE::TESForm::LookupByID(runtimeFormId);
+            auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
+            if (!ref) {
+                spdlog::trace("SpriggitExporter: Could not get reference for {} (cell not loaded, no stored cell info)", formKey);
+                continue;
+            }
 
-        // Add entry to cell's list
-        grouped[cellFormId].entries.emplace_back(formKey, &data);
+            auto* cell = ref->GetParentCell();
+            if (!cell) {
+                spdlog::trace("SpriggitExporter: Reference {} has no parent cell", formKey);
+                continue;
+            }
+
+            RE::FormID cellFormId = cell->GetFormID();
+
+            // Initialize cell data if not already present
+            if (grouped.find(cellFormId) == grouped.end()) {
+                CellExportData cellData;
+                cellData.cell = cell;
+                cellData.cellFormKey = FormKeyUtil::BuildFormKey(cell);
+
+                const char* editorId = cell->GetFormEditorID();
+                if (editorId && editorId[0] != '\0') {
+                    cellData.cellEditorId = editorId;
+                }
+
+                CalculateBlockSubBlock(cell, cellData.block, cellData.subBlock);
+                grouped[cellFormId] = std::move(cellData);
+                cellKeyToFormId[grouped[cellFormId].cellFormKey] = cellFormId;
+            }
+
+            // Add entry to cell's list
+            grouped[cellFormId].entries.emplace_back(formKey, &data);
+        } else {
+            // Use stored cell info - no need to look up the reference!
+            // Check if we already have this cell in our map
+            auto keyIt = cellKeyToFormId.find(cellFormKey);
+            RE::FormID cellFormId;
+
+            if (keyIt != cellKeyToFormId.end()) {
+                cellFormId = keyIt->second;
+            } else {
+                // Resolve cell FormKey to runtime FormID
+                cellFormId = FormKeyUtil::ResolveToRuntimeFormID(cellFormKey);
+                if (cellFormId == 0) {
+                    spdlog::trace("SpriggitExporter: Could not resolve cell {} to runtime FormID", cellFormKey);
+                    continue;
+                }
+
+                // Initialize cell data
+                CellExportData cellData;
+                cellData.cellFormKey = cellFormKey;
+                cellData.cellEditorId = data.saveData.cellEditorId;
+
+                // Try to get the cell pointer if it's loaded (for CalculateBlockSubBlock)
+                auto* cellForm = RE::TESForm::LookupByID(cellFormId);
+                cellData.cell = cellForm ? cellForm->As<RE::TESObjectCELL>() : nullptr;
+
+                if (cellData.cell) {
+                    CalculateBlockSubBlock(cellData.cell, cellData.block, cellData.subBlock);
+                } else {
+                    // Cell not loaded - calculate block/subblock from FormID
+                    // For interior cells, use FormID-based calculation
+                    auto parsed = FormKeyUtil::ParseFormKey(cellFormKey);
+                    if (parsed) {
+                        RE::FormID localFormId = parsed->localFormId & 0x00FFFFFF;
+                        cellData.block = static_cast<int32_t>(localFormId % 10);
+                        cellData.subBlock = static_cast<int32_t>((localFormId / 10) % 10);
+                    }
+                }
+
+                grouped[cellFormId] = std::move(cellData);
+                cellKeyToFormId[cellFormKey] = cellFormId;
+            }
+
+            // Add entry to cell's list
+            grouped[cellFormId].entries.emplace_back(formKey, &data);
+        }
     }
 
     return grouped;
@@ -272,19 +325,19 @@ std::string SpriggitExporter::GenerateMovedEntryYaml(const std::string& formKey,
 {
     std::ostringstream yaml;
 
-    // Resolve reference to get current position and base object
+    // Try to get live data from reference if loaded, otherwise use stored data
     RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
     auto* form = runtimeFormId != 0 ? RE::TESForm::LookupByID(runtimeFormId) : nullptr;
     auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
 
-    if (!ref) {
-        spdlog::warn("SpriggitExporter: Could not resolve reference {} for moved entry", formKey);
-        return "";
+    // Get base form key - prefer stored, fallback to live lookup
+    std::string baseFormKey = data->saveData.baseFormKey;
+    if (baseFormKey.empty() && ref) {
+        auto* baseObj = ref->GetBaseObject();
+        if (baseObj) {
+            baseFormKey = FormKeyUtil::BuildFormKey(baseObj);
+        }
     }
-
-    // Get base object
-    auto* baseObj = ref->GetBaseObject();
-    std::string baseFormKey = baseObj ? FormKeyUtil::BuildFormKey(baseObj) : "";
 
     yaml << "- MutagenObjectType: PlacedObject\n";
     yaml << "  FormKey: " << ToSpriggitFormKey(formKey) << "\n";
@@ -293,9 +346,24 @@ std::string SpriggitExporter::GenerateMovedEntryYaml(const std::string& formKey,
         yaml << "  Base: " << ToSpriggitFormKey(baseFormKey) << "\n";
     }
 
-    // Get current position and rotation from game data
-    RE::NiPoint3 pos = ref->GetPosition();
-    RE::NiPoint3 rot = ref->GetAngle();  // Already in radians
+    // Get position and rotation - prefer live data if ref is loaded, otherwise use stored
+    RE::NiPoint3 pos;
+    RE::NiPoint3 rot;
+    float scale = 1.0f;
+
+    if (ref) {
+        // Reference is loaded - use live game data
+        pos = ref->GetPosition();
+        rot = ref->GetAngle();  // Already in radians
+        scale = ref->GetScale();
+    } else {
+        // Reference not loaded - use stored transform data
+        pos = data->currentTransform.translate;
+        // Convert rotation matrix to euler angles
+        data->currentTransform.rotate.ToEulerAnglesXYZ(rot);
+        scale = data->currentTransform.scale;
+        spdlog::trace("SpriggitExporter: Using stored transform for {} (reference not loaded)", formKey);
+    }
 
     yaml << "  Placement:\n";
     yaml << "    Position: " << FormatFloat(pos.x) << ", "
@@ -304,7 +372,6 @@ std::string SpriggitExporter::GenerateMovedEntryYaml(const std::string& formKey,
          << FormatFloat(rot.y) << ", " << FormatFloat(rot.z) << "\n";
 
     // Add scale if not 1.0
-    float scale = ref->GetScale();
     if (std::abs(scale - 1.0f) > 0.001f) {
         yaml << "  Scale: " << FormatFloat(scale) << "\n";
     }
@@ -341,35 +408,49 @@ std::string SpriggitExporter::GenerateAddedEntryYaml(const std::string& formKey,
 {
     std::ostringstream yaml;
 
-    // Resolve reference to get current position
+    // Try to get live data from reference if loaded, otherwise use stored data
     RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
     auto* form = runtimeFormId != 0 ? RE::TESForm::LookupByID(runtimeFormId) : nullptr;
     auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
 
-    if (!ref) {
-        spdlog::warn("SpriggitExporter: Could not resolve reference {} for added entry", formKey);
-        return "";
-    }
-
-    // Get base object from save data or reference
+    // Get base form key - prefer stored, fallback to live lookup
     std::string baseFormKey = data->saveData.baseFormKey;
-    if (baseFormKey.empty()) {
+    if (baseFormKey.empty() && ref) {
         auto* baseObj = ref->GetBaseObject();
         if (baseObj) {
             baseFormKey = FormKeyUtil::BuildFormKey(baseObj);
         }
     }
 
+    // For added objects, we need at least the base form to be useful
+    if (baseFormKey.empty()) {
+        spdlog::warn("SpriggitExporter: Added entry {} has no base form key", formKey);
+        return "";
+    }
+
     yaml << "- MutagenObjectType: PlacedObject\n";
     yaml << "  FormKey:\n";  // Empty FormKey for new objects - Spriggit will assign
 
-    if (!baseFormKey.empty()) {
-        yaml << "  Base: " << ToSpriggitFormKey(baseFormKey) << "\n";
-    }
+    yaml << "  Base: " << ToSpriggitFormKey(baseFormKey) << "\n";
 
-    // Get current position and rotation from game data
-    RE::NiPoint3 pos = ref->GetPosition();
-    RE::NiPoint3 rot = ref->GetAngle();  // Already in radians
+    // Get position and rotation - prefer live data if ref is loaded, otherwise use stored
+    RE::NiPoint3 pos;
+    RE::NiPoint3 rot;
+    float scale = 1.0f;
+
+    if (ref) {
+        // Reference is loaded - use live game data
+        pos = ref->GetPosition();
+        rot = ref->GetAngle();  // Already in radians
+        scale = ref->GetScale();
+    } else {
+        // Reference not loaded - use stored transform data
+        pos = data->currentTransform.translate;
+        // Convert rotation matrix to euler angles
+        data->currentTransform.rotate.ToEulerAnglesXYZ(rot);
+        scale = data->currentTransform.scale;
+        spdlog::trace("SpriggitExporter: Using stored transform for added entry {} (reference not loaded)", formKey);
+    }
 
     yaml << "  Placement:\n";
     yaml << "    Position: " << FormatFloat(pos.x) << ", "
@@ -378,7 +459,6 @@ std::string SpriggitExporter::GenerateAddedEntryYaml(const std::string& formKey,
          << FormatFloat(rot.y) << ", " << FormatFloat(rot.z) << "\n";
 
     // Add scale if not 1.0
-    float scale = ref->GetScale();
     if (std::abs(scale - 1.0f) > 0.001f) {
         yaml << "  Scale: " << FormatFloat(scale) << "\n";
     }

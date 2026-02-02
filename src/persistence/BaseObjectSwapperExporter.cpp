@@ -103,16 +103,17 @@ BOSTransformEntry BaseObjectSwapperExporter::TransformToBOSEntry(
         // Use scale from game data
         entry.scale = ref->GetScale();
     } else {
-        // Fallback to NiTransform if reference not available (shouldn't normally happen)
+        // Reference not loaded (cell unloaded) - use stored NiTransform data
+        // This is expected behavior when the player has moved away from the modified area
         entry.position = transform.translate;
         entry.rotation = MatrixToEulerDegrees(transform.rotate);
         entry.scale = transform.scale;
 
-        spdlog::warn("BaseObjectSwapperExporter: Could not resolve {} to reference, using NiTransform fallback",
+        spdlog::trace("BaseObjectSwapperExporter: Using stored transform for {} (reference not loaded)",
             formKey);
     }
 
-    // Populate metadata from game data
+    // Populate metadata from game data (will use stored data if ref not available)
     PopulateEntryMetadata(entry);
 
     return entry;
@@ -134,10 +135,12 @@ void BaseObjectSwapperExporter::PopulateEntryMetadata(BOSTransformEntry& entry)
         return;
     }
 
-    // Look up the form
+    // Look up the form - may not be loaded if the cell is unloaded
     auto* form = RE::TESForm::LookupByID(runtimeFormId);
     if (!form) {
-        spdlog::trace("BaseObjectSwapperExporter: Form {:08X} not found", runtimeFormId);
+        // This is expected when the reference's cell is not loaded
+        spdlog::trace("BaseObjectSwapperExporter: Form {:08X} not loaded (cell unloaded), metadata will be limited",
+            runtimeFormId);
         return;
     }
 
@@ -209,6 +212,7 @@ BaseObjectSwapperExporter::GroupEntriesByCell(
 {
     std::unordered_map<std::string, std::pair<std::string, std::vector<BOSTransformEntry>>> grouped;
     size_t skippedCreated = 0;
+    size_t skippedNoCell = 0;
 
     for (const auto& [formKey, data] : entries) {
         // Skip objects that were created by this mod (e.g., via copy/duplicate)
@@ -220,37 +224,45 @@ BaseObjectSwapperExporter::GroupEntriesByCell(
             continue;
         }
 
-        // Resolve the reference to get its parent cell
-        RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
-        if (runtimeFormId == 0) {
-            spdlog::warn("BaseObjectSwapperExporter: Could not resolve {} to runtime FormID", formKey);
-            continue;
-        }
+        // Use stored cell info from the registry (captured at registration time)
+        std::string cellFormKey = data->saveData.cellFormKey;
+        std::string cellEditorId = data->saveData.cellEditorId;
 
-        auto* form = RE::TESForm::LookupByID(runtimeFormId);
-        auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
-        if (!ref) {
-            spdlog::warn("BaseObjectSwapperExporter: Could not get reference for {}", formKey);
-            continue;
-        }
+        if (cellFormKey.empty()) {
+            // Fallback: try to look up the reference if cell info wasn't stored
+            // (for backwards compatibility with old save data)
+            RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
+            if (runtimeFormId == 0) {
+                spdlog::trace("BaseObjectSwapperExporter: Could not resolve {} to runtime FormID and no stored cell info", formKey);
+                skippedNoCell++;
+                continue;
+            }
 
-        // Get parent cell
-        auto* cell = ref->GetParentCell();
-        if (!cell) {
-            spdlog::warn("BaseObjectSwapperExporter: Reference {} has no parent cell", formKey);
-            continue;
-        }
+            auto* form = RE::TESForm::LookupByID(runtimeFormId);
+            auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
+            if (!ref) {
+                spdlog::trace("BaseObjectSwapperExporter: Could not get reference for {} (cell not loaded, no stored cell info)", formKey);
+                skippedNoCell++;
+                continue;
+            }
 
-        // Build cell identifiers
-        std::string cellFormKey = FormKeyUtil::BuildFormKey(cell);
-        std::string cellEditorId;
-        const char* editorId = cell->GetFormEditorID();
-        if (editorId && editorId[0] != '\0') {
-            cellEditorId = editorId;
+            auto* cell = ref->GetParentCell();
+            if (!cell) {
+                spdlog::trace("BaseObjectSwapperExporter: Reference {} has no parent cell", formKey);
+                skippedNoCell++;
+                continue;
+            }
+
+            cellFormKey = FormKeyUtil::BuildFormKey(cell);
+            const char* editorId = cell->GetFormEditorID();
+            if (editorId && editorId[0] != '\0') {
+                cellEditorId = editorId;
+            }
         }
 
         if (cellFormKey.empty()) {
-            spdlog::warn("BaseObjectSwapperExporter: Could not build FormKey for cell of {}", formKey);
+            spdlog::trace("BaseObjectSwapperExporter: Could not determine cell for {}", formKey);
+            skippedNoCell++;
             continue;
         }
 
@@ -272,8 +284,13 @@ BaseObjectSwapperExporter::GroupEntriesByCell(
             skippedCreated);
     }
 
+    if (skippedNoCell > 0) {
+        spdlog::info("BaseObjectSwapperExporter: Skipped {} entries with no cell info (old save data or unloaded cells)",
+            skippedNoCell);
+    }
+
     spdlog::trace("BaseObjectSwapperExporter: Grouped {} entries into {} cells",
-        entries.size() - skippedCreated, grouped.size());
+        entries.size() - skippedCreated - skippedNoCell, grouped.size());
 
     return grouped;
 }

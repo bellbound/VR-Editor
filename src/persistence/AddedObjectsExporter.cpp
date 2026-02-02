@@ -135,6 +135,48 @@ AddedObjectEntry AddedObjectsExporter::ReferenceToEntry(RE::TESObjectREFR* ref, 
     return entry;
 }
 
+AddedObjectEntry AddedObjectsExporter::TransformToEntry(const RE::NiTransform& transform, const std::string& baseFormKey)
+{
+    AddedObjectEntry entry;
+
+    // Build base form string from stored FormKey
+    // Try to resolve it to get the EditorID if possible
+    RE::FormID baseFormId = FormKeyUtil::ResolveToRuntimeFormID(baseFormKey);
+    RE::TESForm* baseForm = baseFormId != 0 ? RE::TESForm::LookupByID(baseFormId) : nullptr;
+
+    if (baseForm) {
+        const char* editorId = baseForm->GetFormEditorID();
+        if (editorId && editorId[0] != '\0') {
+            entry.baseFormString = editorId;
+        } else {
+            entry.baseFormString = baseFormKey;
+        }
+    } else {
+        // Base form not loaded - just use the stored FormKey
+        entry.baseFormString = baseFormKey;
+    }
+
+    // Get position from stored transform
+    entry.position = transform.translate;
+
+    // Get rotation from stored transform matrix (convert to euler degrees)
+    RE::NiPoint3 eulerRad;
+    transform.rotate.ToEulerAnglesXYZ(eulerRad);
+    entry.rotation = RE::NiPoint3(
+        eulerRad.x * RAD_TO_DEG,
+        eulerRad.y * RAD_TO_DEG,
+        eulerRad.z * RAD_TO_DEG
+    );
+
+    // Get scale from stored transform
+    entry.scale = transform.scale;
+
+    // Populate metadata (will work if base form is still loaded)
+    PopulateEntryMetadata(entry);
+
+    return entry;
+}
+
 void AddedObjectsExporter::PopulateEntryMetadata(AddedObjectEntry& entry)
 {
     // Try to resolve base form and get metadata
@@ -173,6 +215,7 @@ AddedObjectsExporter::GroupEntriesByCell(
     const std::vector<std::pair<std::string, const ChangedObjectRuntimeData*>>& entries)
 {
     std::unordered_map<std::string, std::pair<std::string, std::vector<AddedObjectEntry>>> grouped;
+    size_t skippedNoCell = 0;
 
     for (const auto& [formKey, data] : entries) {
         // Only process created objects
@@ -180,50 +223,52 @@ AddedObjectsExporter::GroupEntriesByCell(
             continue;
         }
 
-        // Resolve the reference to get its parent cell
+        // Use stored cell info from the registry (captured at registration time)
+        std::string cellFormKey = data->saveData.cellFormKey;
+        std::string cellEditorId = data->saveData.cellEditorId;
+
+        // Try to resolve the reference to get live data
         RE::FormID runtimeFormId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
-        if (runtimeFormId == 0) {
-            spdlog::warn("AddedObjectsExporter: Could not resolve {} to runtime FormID", formKey);
-            continue;
-        }
-
-        auto* form = RE::TESForm::LookupByID(runtimeFormId);
+        auto* form = runtimeFormId != 0 ? RE::TESForm::LookupByID(runtimeFormId) : nullptr;
         auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr;
-        if (!ref) {
-            spdlog::warn("AddedObjectsExporter: Could not get reference for {}", formKey);
-            continue;
-        }
 
-        // Get parent cell
-        auto* cell = ref->GetParentCell();
-        if (!cell) {
-            spdlog::warn("AddedObjectsExporter: Reference {} has no parent cell", formKey);
-            continue;
-        }
-
-        // Build cell identifiers
-        std::string cellFormKey = FormKeyUtil::BuildFormKey(cell);
-        std::string cellEditorId;
-        const char* editorId = cell->GetFormEditorID();
-        if (editorId && editorId[0] != '\0') {
-            cellEditorId = editorId;
+        // If cell info wasn't stored, try to get it from the loaded reference
+        if (cellFormKey.empty() && ref) {
+            auto* cell = ref->GetParentCell();
+            if (cell) {
+                cellFormKey = FormKeyUtil::BuildFormKey(cell);
+                const char* editorId = cell->GetFormEditorID();
+                if (editorId && editorId[0] != '\0') {
+                    cellEditorId = editorId;
+                }
+            }
         }
 
         if (cellFormKey.empty()) {
-            spdlog::warn("AddedObjectsExporter: Could not build FormKey for cell of {}", formKey);
+            spdlog::trace("AddedObjectsExporter: Could not determine cell for {} (cell not loaded, no stored cell info)", formKey);
+            skippedNoCell++;
             continue;
         }
 
-        // Convert reference to AddedObjectEntry
+        // Convert to AddedObjectEntry using stored data and/or live reference
         RE::FormID baseFormId = 0;
         auto parsed = FormKeyUtil::ParseFormKey(data->saveData.baseFormKey);
         if (parsed) {
             baseFormId = FormKeyUtil::ResolveToRuntimeFormID(data->saveData.baseFormKey);
         }
 
-        AddedObjectEntry addedEntry = ReferenceToEntry(ref, baseFormId);
+        AddedObjectEntry addedEntry;
+        if (ref) {
+            // Reference is loaded - use live data
+            addedEntry = ReferenceToEntry(ref, baseFormId);
+        } else {
+            // Reference not loaded - use stored transform data
+            addedEntry = TransformToEntry(data->currentTransform, data->saveData.baseFormKey);
+            spdlog::trace("AddedObjectsExporter: Using stored transform for {} (reference not loaded)", formKey);
+        }
+
         if (addedEntry.baseFormString.empty()) {
-            spdlog::warn("AddedObjectsExporter: Could not create entry for {}", formKey);
+            spdlog::warn("AddedObjectsExporter: Could not create entry for {} (no base form)", formKey);
             continue;
         }
 
@@ -233,8 +278,13 @@ AddedObjectsExporter::GroupEntriesByCell(
         cellGroup.second.push_back(std::move(addedEntry));
     }
 
+    if (skippedNoCell > 0) {
+        spdlog::info("AddedObjectsExporter: Skipped {} entries with no cell info (old save data or unloaded cells)",
+            skippedNoCell);
+    }
+
     spdlog::trace("AddedObjectsExporter: Grouped {} entries into {} cells",
-        entries.size(), grouped.size());
+        entries.size() - skippedNoCell, grouped.size());
 
     return grouped;
 }
