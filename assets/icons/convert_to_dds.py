@@ -134,14 +134,7 @@ def copy_to_mod_folder(png_dir: Path, dds_dir: Path, mod_dir: Path):
     print(f"\nCopying files to mod folder: {mod_dir}")
 
     copied = 0
-
-    # Copy PNGs
-    for png_path in png_dir.glob("*.png"):
-        dest = mod_dir / png_path.name
-        shutil.copy2(png_path, dest)
-        print(f"  [OK] {png_path.name} (PNG)")
-        copied += 1
-
+    
     # Copy DDSs
     for dds_path in dds_dir.glob("*.dds"):
         dest = mod_dir / dds_path.name

@@ -58,10 +58,12 @@ public:
         }
 
         // Get the 3D UI interface - this initializes all subsystems
-        m_api = P3DUI::GetInterface001();
-        if (!m_api) {
-            spdlog::error("SelectionMenu::Initialize - Failed to get 3D UI interface");
-            return false;
+        if(!m_api){
+            m_api = P3DUI::GetInterface001();
+            if (!m_api) {
+                spdlog::error("SelectionMenu::Initialize - Failed to get 3D UI interface");
+                return false;
+            }
         }
 
         // Check for interface version compatibility
@@ -85,6 +87,7 @@ public:
             spdlog::info("SelectionMenu::Initialize - B button callback registered with ID {}", m_bButtonCallbackId);
         } else {
             spdlog::error("SelectionMenu::Initialize - EditModeInputManager not initialized!");
+            return false;
         }
 
         spdlog::info("SelectionMenu::Initialize - 3D UI subsystems initialized successfully (version {})", interfaceVersion);
@@ -183,18 +186,6 @@ public:
             m_toolRow->SetOrigin(P3DUI::VerticalOrigin::Center, P3DUI::HorizontalOrigin::Center);
             root->AddChild(m_toolRow);
             m_toolRow->SetLocalPosition(0, 0, -16.5f);  // Position below big tool row
-        }
-
-        // === Create Selection Count Text ===
-        P3DUI::TextConfig textConfig = P3DUI::TextConfig::Default("selection_count_text");
-        textConfig.text = L"";  // Initially empty
-        textConfig.scale = 1.0f;
-        textConfig.facingMode = P3DUI::FacingMode::YawOnly;
-
-        m_selectionCountText = m_api->CreateText(textConfig);
-        if (m_selectionCountText) {
-            root->AddChild(m_selectionCountText);
-            m_selectionCountText->SetLocalPosition(0, 0, -22.0f);  // Position below tool row
         }
 
         spdlog::info("SelectionMenu::SetupMenu - Setup complete");
@@ -302,9 +293,6 @@ public:
 
         // Update gallery button visibility
         UpdateGalleryButtonVisibility();
-
-        // Update selection count text
-        UpdateSelectionCountText(count);
 
         spdlog::info("SelectionMenu::UpdateSelectionMenuVisibility - count: {}, state: {}",
             count, static_cast<int>(m_contextMenuState));
@@ -576,45 +564,6 @@ private:
 
         spdlog::info("SelectionMenu::PositionMenuAtHand - Position set to ({:.1f}, {:.1f}, {:.1f}) relative to HMD",
             relativePos.x, relativePos.y, relativePos.z);
-    }
-
-    // Update the selection count text based on number of selected items
-    void UpdateSelectionCountText(size_t count)
-    {
-        if (!m_selectionCountText) return;
-
-        if (count == 0) {
-            m_selectionCountText->SetText(L"Select an Item using Trigger to edit it");
-            m_selectionCountText->SetVisible(true);
-        } else if (count == 1) {
-            std::wstring displayText = L"1 Item Selected";
-
-            auto* selectionState = Selection::SelectionState::GetSingleton();
-            RE::TESObjectREFR* selected = selectionState->GetFirstSelected();
-
-            if (selected) {
-                const char* displayName = SelectionMenuHelpers::GetDisplayNameFromRef(selected);
-                if (displayName && displayName[0] != '\0') {
-                    displayText = std::wstring(displayName, displayName + strlen(displayName));
-                } else {
-                    const char* meshPath = SelectionMenuHelpers::GetMeshPathFromRef(selected);
-                    if (meshPath && meshPath[0] != '\0') {
-                        std::wstring fileName = SelectionMenuHelpers::ExtractFileNameFromPath(meshPath);
-                        if (!fileName.empty()) {
-                            displayText = fileName;
-                        }
-                    }
-                }
-            }
-
-            m_selectionCountText->SetText(displayText.c_str());
-            m_selectionCountText->SetVisible(true);
-        } else {
-            wchar_t buffer[64];
-            swprintf_s(buffer, 64, L"%zu Items Selected", count);
-            m_selectionCountText->SetText(buffer);
-            m_selectionCountText->SetVisible(true);
-        }
     }
 
     // Instance event handler (for direct click events, though quick-select uses B release)
@@ -926,7 +875,6 @@ private:
     P3DUI::Container* m_contextDependentWheel = nullptr;
     P3DUI::ScrollableContainer* m_bigToolRow = nullptr;  // ColumnGrid for prominent buttons (undo/redo)
     P3DUI::ScrollableContainer* m_toolRow = nullptr;  // ColumnGrid for tool buttons (single row)
-    P3DUI::Text* m_selectionCountText = nullptr;
     // Gallery-related UI elements
     P3DUI::Element* m_galleryButton = nullptr;
     P3DUI::Element* m_saveToGalleryButton = nullptr;
