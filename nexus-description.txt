@@ -1,0 +1,164 @@
+[center][img]https://i.imgur.com/SepvEjq.gif[/img][/center]
+[center][/center]
+[center][color=#ffd966][b][size=5]INTRODUCTION[/size][/b][/color][/center]
+[quote][b]Reach into any object in Skyrim and move it. VR Editor turns the whole world into something you can rearrange with your hands - move, rotate, scale, duplicate or delete anything in any cell, right where you are standing, without ever leaving VR.
+
+Everything you change is saved with your game and is still there the next time you play.[/b][/quote]
+
+
+[center][color=#ffd966][size=5][b]KEY FEATURES[/b][/size][/color][/center]
+
+[color=#ffe599][size=4][b]◈ Enter Edit Mode Anywhere[/b][/size][/color]
+[size=4]Put your hand inside any object and press the trigger twice. That's it - no menus, no console commands.[/size]
+[spoiler][center][size=4][img]https://i.imgur.com/J3spAcl.gif[/img][/size][/center]
+[size=4]Prefer something else? You can add a toggle spell to your inventory or bind a VRIK gesture instead.[/size][/spoiler]
+
+[color=#ffe599][size=4][b]◈ Move Objects With Your Hands[/b][/size][/color]
+[size=4]Hold the trigger while hovering over an object to pick it up. Use the thumbstick to rotate it and to push it further away or pull it closer.[/size]
+[spoiler][center][size=4][img]https://i.imgur.com/4b2ypgA.gif[/img][/size][/center]
+[/spoiler]
+
+[color=#ffe599][size=4][b]◈ Edit From A Distance[/b][/size][/color]
+[size=4]Squeeze the grip button to shoot a laser and grab anything you can see - a chandelier on the ceiling, a rock across the valley. The object follows your hand, and the thumbstick moves it along the beam or spins it.[/size]
+
+[color=#ffe599][size=4][b]◈ Wheel Menu[/b][/size][/color]
+[size=4]Hold B for a menu around your hand: duplicate, disable, reset rotation, undo, redo, open your gallery and toggle the editing modes.[/size]
+[spoiler][center][size=4][img]https://i.imgur.com/gQwfFUt.gif[/img][/size][/center]
+[/spoiler]
+
+[color=#ffe599][size=4][b]◈ Scale[/b][/size][/color]
+[size=4]Hold X while moving an object and the thumbstick resizes it instead.[/size]
+[spoiler][center][size=4][img]https://i.imgur.com/G8k2JM9.gif[/img][/size][/center]
+[/spoiler]
+
+[color=#ffe599][size=4][b]◈ Precise Rotation[/b][/size][/color]
+[size=4]Hold the left trigger while moving an object to slow rotation down to fine adjustments.[/size]
+[spoiler][center][size=4][img]https://i.imgur.com/w21zWYs.gif[/img][/size][/center]
+[/spoiler]
+
+[color=#ffe599][size=4][b]◈ Snap To Ground[/b][/size][/color]
+[size=4]Press B while moving an object to drop it flat onto whatever is underneath it. No more floating tables.[/size]
+[spoiler][center][size=4][img]https://i.imgur.com/0FPSB0s.gif[/img][/size][/center]
+[/spoiler]
+
+[color=#ffe599][size=4][b]◈ Grid Snapping[/b][/size][/color]
+[size=4]Press Y to snap positions to a grid and rotations to fixed steps - the fastest way to line up walls, shelves and floor tiles. With two objects selected you can align the grid to them, so it follows the angle of the room instead of the world.[/size]
+
+[color=#ffe599][size=4][b]◈ Select Many Objects At Once[/b][/size][/color]
+[size=4]Hold A and pull the trigger to add objects to your selection, then move, rotate, scale or delete them as one group. Group Move can also pick up everything physically touching what you grabbed, so a table comes along with the plates on it.[/size]
+[spoiler][center][size=4][img]https://i.imgur.com/SepvEjq.gif[/img][/size][/center]
+[/spoiler]
+
+[color=#ffe599][size=4][b]◈ Light Sources[/b][/size][/color]
+[size=4]Turn on light selection and every light in the cell gets a floating icon you can grab. Move them, duplicate them, and change how far they reach while holding one. Finally you can light a room the way you want it.[/size]
+
+[color=#ffe599][size=4][b]◈ Reach The Things You Normally Can't[/b][/size][/color]
+[size=4]Banners, flowers, embers and other objects without collision can't be pointed at. Press the right thumbstick for a sphere selection mode that catches everything inside its volume instead.[/size]
+[spoiler][center][size=4][img]https://i.imgur.com/nBnQQ5I.gif[/img][/size][/center]
+[/spoiler]
+
+[color=#ffe599][size=4][b]◈ Gallery[/b][/size][/color]
+[size=4]Save any object you like to your personal gallery and place a copy of it anywhere in the world, in any playthrough.[/size]
+[spoiler][center][size=4][img]https://i.imgur.com/NEEUO2X.gif[/img][/size][/center]
+[/spoiler]
+
+[color=#ffe599][size=4][b]◈ Move NPCs[/b][/size][/color]
+[size=4]Grab an NPC with the laser and put them somewhere else - handy for screenshots. They pick their routine back up when you leave edit mode.[/size]
+
+[color=#ffe599][size=4][b]◈ Undo & Redo[/b][/size][/color]
+[size=4]Double-tap A to undo, double-tap B to redo. Both are in the wheel menu too.[/size]
+
+
+[center][color=#ffd966][size=5][b]KEYMAP[/b][/size][/color][/center]
+
+[center][size=4]Most of this is also reachable from the wheel menu.[/size][/center]
+
+[center][img]https://i.imgur.com/i1vLcPV.png[/img][/center]
+
+[center][color=#ffd966][size=5][b]REQUIREMENTS[/b][/size][/color][/center]
+
+[left][size=4][url=https://www.nexusmods.com/skyrimspecialedition/mods/169497]◈ 3DUI[/url][/size][/left]
+[left][size=4][url=https://www.nexusmods.com/skyrimspecialedition/mods/27782]◈ Skyrim VR Tools[/url][/size][/left]
+[left][size=4][url=https://www.nexusmods.com/skyrimspecialedition/mods/60805]◈ Base Object Swapper[/url][/size][/left]
+[left][size=4][url=https://www.nexusmods.com/skyrimspecialedition/mods/58101]◈ Address Library for Skyrim VR[/url][/size][/left]
+[left][size=4][url=https://www.nexusmods.com/skyrimspecialedition/mods/106712]◈ Skyrim VR ESL Support[/url][/size][/left]
+[left][/left]
+[left][size=4][url=https://www.nexusmods.com/skyrimspecialedition/mods/59818]◈ A crashlogger[/url] - not required, but you should have one anyway.[/size][/left]
+
+[color=#ffe599][size=4][b]Safety & Compatibility[/b][/size][/color]
+[size=4]This is an SKSE mod, so it can be installed or uninstalled at any point in a playthrough. Objects you already changed stay as they are, because they live in your save and in the generated INI files.
+
+It is compatible with the vast majority of mods, including Spell Bender VR. Mods that rewrite every projectile at the engine level may not get along with it. There are no other known incompatibilities - please let me know if you find one.[/size]
+
+
+[center][color=#ffd966][size=5][b]BETA[/b][/size][/color][/center]
+
+[center][size=4]This mod is still in Beta until I have gathered some more user feedback. If you run into anything, please tell me.[/size][/center]
+[center][/center]
+
+[center][color=#ffd966][size=5][b]TECHNICAL INFORMATION[/b][/size][/color][/center]
+
+[color=#ffe599][size=4][b]How it Works[/b][/size][/color]
+[spoiler][size=4]Changes to objects that already exist in the world (vanilla or mod-added) are written to Base Object Swapper INI files in your Data folder, for example [i]Data\VREditor_SolitudeOrigin_SWAP.ini[/i]. Base Object Swapper re-applies them every time the game starts.
+
+Objects you duplicated or placed from your gallery are stored in your save file instead.
+
+Both are written when you save your game normally.[/size][/spoiler]
+
+[color=#ffe599][size=4][b]Mod Settings (MCM)[/b][/size][/color]
+[spoiler][size=4][b]Edit Mode[/b] - shows whether edit mode is active, and lets you enter or leave it from the menu.
+
+[b]Save INIs per Cell[/b] - on, you get one INI file per cell; off (default), all cells go into a single consolidated file.
+[b]Reset Edits of current cell[/b] - restores every object in the cell you are standing in and removes anything you added there.
+
+[b]Toggle Edit Mode Spell[/b] - adds or removes a spell that toggles edit mode, if you would rather not reach into objects.
+[b]Enable Quick Edit Mode Toggle[/b] - the double trigger tap while your hand is inside an object. Turn it off if it gets in your way.
+[b]Select in Console[/b] - whatever you select in VR Editor is also selected in the console, so you can run console commands on it.
+[b]VRIK Gesture[/b] - set up in VRIK's own MCM.
+
+[b]Position Grid Size[/b] - spacing of the snapping grid in game units (1 metre is about 70 units).
+[b]Rotation Snapping Enabled[/b] - snap rotation as well as position while Snap to Grid is on.
+[b]Rotation Snapping Stops[/b] - how many stops around a full circle, e.g. 24 gives you 15 degree steps.[/size][/spoiler]
+
+
+[center][color=#ffd966][size=5][b]F.A.Q[/b][/size][/color][/center]
+
+[color=#ffe599][size=4][b]How do I save my edits?[/b][/size][/color]
+[size=4]You don't - they are stored whenever you save your game normally.[/size]
+
+[color=#ffe599][size=4][b]Can I uninstall this mid-playthrough?[/b][/size][/color]
+[size=4]Yes. Your edits stay, because they are kept in your save and in the INI files rather than in the plugin.[/size]
+
+[color=#ffe599][size=4][b]How do I revert changes I made?[/b][/size][/color]
+[size=4]The MCM has an option to remove all edits from the cell you are currently in.[/size]
+
+[color=#ffe599][size=4][b]I started a new save, but I still see my old edits?[/b][/size][/color]
+[size=4]Delete the [i]VREditor_*.ini[/i] files from your overwrite or Data folder. As long as they exist, Base Object Swapper will keep applying them.[/size]
+
+[color=#ffe599][size=4][b]Will placing a lot of objects bloat my save?[/b][/size][/color]
+[size=4]It hasn't in my testing. Spawning 20,000 tables grew the save by less than 500 KB.[/size]
+
+[color=#ffe599][size=4][b]Can I place light sources?[/b][/size][/color]
+[size=4]Yes. Enable light selection in the wheel menu and you can move, duplicate and resize the lights in your cell.[/size]
+
+[color=#ffe599][size=4][b]I don't like putting my hand into objects to start editing.[/b][/size][/color]
+[size=4]Use the toggle spell or a VRIK gesture instead - both are set up in the MCM.[/size]
+
+[color=#ffe599][size=4][b]Can I share my edits?[/b][/size][/color]
+[size=4]Yes. Share the Base Object Swapper INI files this mod generates and anyone with Base Object Swapper will see your changes. They only cover changes to objects that already exist - duplicated and gallery-placed objects are not included. Start your game once after editing so the files are up to date.[/size]
+
+[color=#ffe599][size=4][b]The button mapping conflicts with another mod, or doesn't suit my controllers.[/b][/size][/color]
+[size=4]Tell me. The mapping isn't changeable yet, but if it's a real problem I'll find a solution.[/size]
+
+
+[center][color=#ffd966][size=5][b]ACKNOWLEDGEMENTS AND CREDITS[/b][/size][/color][/center]
+
+[size=4]◈ [url=https://www.nexusmods.com/profile/Shizof?gameId=1704]Shizof[/url] - for figuring out how to bend the engine to their will in Spell Wheel, and for letting me use the swirling orb effect.[/size]
+[size=4]◈ [url=https://www.nexusmods.com/profile/RavenKZP?gameId=1704]RavenKZP[/url] - for the inspiration with their In-Game Patcher mod.[/size]
+[size=4]◈ [url=https://www.nexusmods.com/profile/Relos1436/mods?gameId=1704]Relos1436[/url], Snippy Stockings and [url=https://www.nexusmods.com/profile/TheMachinaGod/mods]TheMachinaGod[/url] - and everyone else who helped test and build this.[/size]
+[size=4]◈ Icons by Icons8.[/size]
+
+
+[center][color=#ffd966][size=5][b]SOURCE CODE[/b][/size][/color][/center]
+[center][size=4][url=https://github.com/bellbound/VR-Editor]Github[/url][/size][size=3][url=https://github.com/bellbound/VR-Editor][/url][/size][/center]
+
