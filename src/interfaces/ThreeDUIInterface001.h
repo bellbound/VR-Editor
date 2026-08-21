@@ -53,6 +53,7 @@ struct Positionable;
 struct Element;
 struct Text;
 struct Container;
+struct ScrollWheel;
 struct ScrollableContainer;
 struct Root;
 struct Interface001;
@@ -382,6 +383,10 @@ struct Element : Positionable {
     // Optional secondary model rendered at same position (e.g., for glow effects, panels)
     // Background is non-interactive and follows primary's visibility lifecycle
     virtual void SetBackgroundModel(const char* nifPath) = 0;
+    // Absolute size of the backdrop, in the same units as the element's own scale. It does
+    // not pick up the fit correction an element with a formID derives from its model's
+    // bounds, so one value gives one size behind every element in a row no matter how
+    // large or small the models in front of them are.
     virtual void SetBackgroundScale(float scale) = 0;
     virtual void ClearBackground() = 0;
 
@@ -398,8 +403,28 @@ struct Element : Positionable {
     virtual void SetLabelOffset(float x, float y, float z) = 0;
     virtual void ClearLabelText() = 0;
 
+    // === Background Tint ===
+    // Colour the background model, so one backdrop mesh can serve every element in a
+    // different colour.
+    //   r, g, b  replace the mesh's authored base colour. The mesh's own shading -
+    //            vertex-colour gradients, edge falloff - still modulates them, so the
+    //            backdrop keeps its shape and only changes hue.
+    //   a        overall opacity, 1.0 = as authored.
+    //   glow     emissive strength, set absolutely. Values above 1 push the bright
+    //            parts past 1.0 and into the game's bloom. Pass 0 to leave the mesh's
+    //            authored strength alone, which is what a caller who only wants a hue
+    //            should do (gradient-background-sphere.nif authors 2.4).
+    //
+    // Only a mesh whose material is a BSEffectShaderProperty can be coloured - that is
+    // where the base colour lives. meshes\3DUI\gradient-background-sphere.nif is one;
+    // the older cloud-background-sphere.nif uses a BSLightingShaderProperty and
+    // silently ignores this call.
+    //
+    // Call it after SetBackgroundModel. The colour is remembered and re-applied every
+    // time the background respawns, so it survives hide/show and scroll recycling.
+    virtual void SetBackgroundColor(float r, float g, float b, float a, float glow) = 0;
+
     // === Reserved for future expansion ===
-    virtual void _element_reserved1() {}
     virtual void _element_reserved2() {}
     virtual void _element_reserved3() {}
     virtual void _element_reserved4() {}
@@ -467,6 +492,44 @@ struct Container : Positionable {
     virtual void _container_reserved8() {}
     virtual void _container_reserved9() {}
     virtual void _container_reserved10() {}
+};
+
+// =============================================================================
+// ScrollWheel - Half-wheel container with scroll position control
+// =============================================================================
+// What CreateScrollWheel returns. The wheel scrolls by rotation rather than by
+// translation, so it shares the grids' normalized scroll accessors but none of
+// their fill-direction or origin controls - hence its own type rather than
+// ScrollableContainer.
+//
+// Child 0 is the anchor handle: it sits at the centre and is never scrolled away,
+// so a scroll position of 0.0 still shows it along with the first ring of items.
+
+struct ScrollWheel : Container {
+    // === Scroll Position ===
+    // Get current scroll position as normalized value (0.0 = start, 1.0 = end).
+    // Returns 0.0 when the wheel holds too few items to scroll.
+    virtual float GetScrollPosition() = 0;
+
+    // Set scroll position as normalized value (0.0 = start, 1.0 = end).
+    // Values are clamped to valid range [0.0, 1.0]. Because the range is derived
+    // from the current children, set this after the wheel has been filled.
+    virtual void SetScrollPosition(float position) = 0;
+
+    // Reset scroll to the start position (equivalent to SetScrollPosition(0.0f))
+    virtual void ResetScroll() = 0;
+
+    // === Reserved for future expansion ===
+    virtual void _scrollwheel_reserved1() {}
+    virtual void _scrollwheel_reserved2() {}
+    virtual void _scrollwheel_reserved3() {}
+    virtual void _scrollwheel_reserved4() {}
+    virtual void _scrollwheel_reserved5() {}
+    virtual void _scrollwheel_reserved6() {}
+    virtual void _scrollwheel_reserved7() {}
+    virtual void _scrollwheel_reserved8() {}
+    virtual void _scrollwheel_reserved9() {}
+    virtual void _scrollwheel_reserved10() {}
 };
 
 // =============================================================================
@@ -571,8 +634,41 @@ struct Root : Container {
         EndPositioning();
     }
 
+    // === Curvature ===
+    // Bend the menu's flat plane of elements toward the player, like a curved
+    // monitor: the further from the centre an element sits, the further forward and
+    // the further inward it comes, so a menu too wide to reach the edges of becomes
+    // one you can. It is a post-process over whatever the containers laid out, so
+    // every element in this root's hierarchy - grids, wheels, labels, backdrops and
+    // free-standing text alike - bends without any of them being told about it.
+    //
+    //   radius     Radius of the cylinder the plane is rolled onto, in game units.
+    //              0 turns curvature off. Smaller bends harder.
+    //
+    //              Judge it against the menu's own half-width, not against how far
+    //              away it sits: what the eye reads as "curved" is how far round the
+    //              cylinder the edges get carried, which is halfWidth/radius. Twice
+    //              the half-width puts the edge at about 30 degrees and reads as a
+    //              firm, deliberate curve; ten times it is a bow you have to look
+    //              for. A menu about 45 units to its widest element therefore wants
+    //              a radius near 45, not the 90-odd units it sits from the head.
+    //   horizontal Bend left and right edges forward. The usual choice: menus grow
+    //              wider far more often than they grow taller.
+    //   vertical   Bend top and bottom edges forward as well, giving a dome rather
+    //              than a cylinder.
+    //   tiltElements  Turn each element to stay square to the curve. Without it the
+    //              edge elements keep the flat plane's facing and are seen at a
+    //              glancing angle. Ignored for any element whose own facingMode is
+    //              not None - one that already turns to face the player has no use
+    //              for it.
+    //
+    // Spacing is preserved along the arc, so no layout, spacing or scroll setting
+    // needs adjusting when curvature is switched on: a row keeps its item count and
+    // its gaps, it just stops being flat. Hover and grab follow the curve too, since
+    // interaction is tested against the same positions that are drawn.
+    virtual void SetCurvature(float radius, bool horizontal, bool vertical, bool tiltElements) = 0;
+
     // === Reserved for future expansion ===
-    virtual void _root_reserved1() {}
     virtual void _root_reserved2() {}
     virtual void _root_reserved3() {}
     virtual void _root_reserved4() {}
@@ -624,10 +720,58 @@ struct Root : Container {
 // behaviour fix, not a signature change, but a consumer that was built against
 // an older header and calls SetScale draws those elements at a quarter of the
 // size it used to until its own scale constants are rescaled.
+//
+// 0.10.5.0 added Element::SetBackgroundColor in the _element_reserved1 slot -
+// additive, so a patch bump on the same grounds as 0.10.1.0. It only does anything
+// for a backdrop mesh built on a BSEffectShaderProperty; the same release ships
+// meshes\3DUI\gradient-background-sphere.nif as the tintable backdrop.
+//
+// 0.10.6.0 changed nothing in this header. A background model no longer inherits the fit
+// correction 3DUI derives from the element's own mesh bounds, so SetBackgroundScale now
+// means the same size behind every element in a row rather than a size that moved with
+// whatever model happened to be in front of it. A consumer that had tuned its backdrop
+// scale against one particular model's correction will see that backdrop change size.
+//
+// 0.10.7.0 changed nothing in this header either. An element's model is now centred on the
+// element: the offset between a mesh's geometry and its own origin is measured from the
+// loaded model bounds and taken back out, so an armour record whose world model points at a
+// worn `..._0.nif` no longer draws a metre up in the air. The element's logical position -
+// what SetLocalPosition set and what interaction tests against - is unchanged.
+//
+// 0.10.8.0 changed nothing in this header either. Element::SetTexture now takes effect on
+// an element that is already on screen. It only ever updated the library's own copy of the
+// path before, so the icon went on rendering whatever it was created with until something
+// destroyed and rebuilt it, and a consumer swapping an icon between two states - a stepper
+// walking a list, a toggle button - saw nothing change.
+//
+// 0.10.9.0 changed nothing in this header either. It fixes the crash 0.10.8 exposed: an
+// in-place texture swap whose load finishes a frame or two later no longer applies itself
+// through pointers to scene-graph nodes that may have been torn down in between, and a swap
+// the element has already been repainted past is dropped rather than applied over the top.
+//
+// 0.10.10.0 changed nothing in this header either. SetVRAnchor now clears the offset a
+// previous drag or hand-placement left on the root, so re-anchoring puts the menu at the
+// anchor as its callers have always assumed; and a grab whose root carries an anchor handle
+// lands that handle on the hand rather than the root's centre.
+//
+// 0.10.11.0 changed nothing in this header either. The font metrics loader now honours the
+// RFC-4180 quoting the mapping CSV's Character column uses, so the comma glyph is loaded
+// instead of being dropped from every label, tooltip and text node that contained one.
+//
+// 0.10.12.0 added Root::SetCurvature in the _root_reserved1 slot - additive, so a patch bump
+// on the same grounds as 0.10.1.0. A consumer that never calls it gets the flat menus it
+// always had; the curve is off unless a radius is set.
+//
+// 0.10.13.0 gave the half-wheel the scroll accessors the grids have had all along:
+// CreateScrollWheel now returns ScrollWheel* rather than Container*, where ScrollWheel is
+// Container plus Get/SetScrollPosition and ResetScroll. This is additive in the same sense
+// as 0.10.1.0 even though a signature moved: the returned pointer is unchanged, the object's
+// Container vtable prefix is unchanged, and a consumer built against any earlier header
+// still compiles and still dispatches correctly through the Container* it stores.
 constexpr uint32_t P3DUI_INTERFACE_VERSION =
     0 * 1000000 +
     10 * 10000 +
-    4 * 100 +
+    13 * 100 +
     0;
 
 struct Interface001 {
@@ -647,7 +791,7 @@ struct Interface001 {
     // Create nodes. Caller must add to a container via AddChild().
     virtual Element* CreateElement(const ElementConfig& config) = 0;
     virtual Text* CreateText(const TextConfig& config) = 0;
-    virtual Container* CreateScrollWheel(const ScrollWheelConfig& config) = 0;
+    virtual ScrollWheel* CreateScrollWheel(const ScrollWheelConfig& config) = 0;
     virtual Container* CreateWheel(const WheelConfig& config) = 0;
 
     // === Scrollable Grid Containers ===
