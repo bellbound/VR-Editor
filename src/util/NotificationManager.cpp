@@ -25,7 +25,7 @@ bool NotificationManager::Show(std::string_view message)
     }
 
     // Show the notification
-    RE::DebugNotification(message.data());
+    RE::SendHUDMessage::ShowHUDMessage(message.data());
 
     // Start cooldown
     m_lastNotificationTime = now;

@@ -34,7 +34,7 @@ namespace LayerMasks {
     // Clutter layers (grabbable items)
     constexpr CollisionLayerMask kClutter =
         MakeLayerMask(RE::COL_LAYER::kClutter) |
-        MakeLayerMask(RE::COL_LAYER::kClutterLarge) |
+        MakeLayerMask(RE::COL_LAYER::kWard) |
         MakeLayerMask(RE::COL_LAYER::kDebrisSmall) |
         MakeLayerMask(RE::COL_LAYER::kDebrisLarge) |
         MakeLayerMask(RE::COL_LAYER::kWeapon);

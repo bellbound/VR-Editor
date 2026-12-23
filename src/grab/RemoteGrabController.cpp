@@ -193,7 +193,7 @@ bool RemoteGrabController::OnLeftTrigger(bool isLeft, uint32_t axisIndex, float 
         // Trigger pressed - start rotation mode
         // Precise rotation only supported for single selection
         if (m_objects.size() > 1) {
-            RE::DebugNotification("Precise Rotation is only Supported for single selection");
+            RE::SendHUDMessage::ShowHUDMessage("Precise Rotation is only Supported for single selection");
             return false;  // Don't enter rotation mode
         }
         m_leftTriggerHeld = true;

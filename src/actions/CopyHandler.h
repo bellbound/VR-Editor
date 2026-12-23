@@ -150,7 +150,7 @@ public:
                 }
             }
             std::string notification = "Copied " + objName;
-            RE::DebugNotification(notification.c_str());
+            RE::SendHUDMessage::ShowHUDMessage(notification.c_str());
         }
 
         if (copiedObjects.empty()) {

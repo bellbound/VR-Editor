@@ -276,7 +276,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 
 		// Notify user if VR interactivity is unavailable due to missing dependency
 		if (InputManager::GetSingleton()->IsSkyrimVRToolsMissing()) {
-			RE::DebugNotification("InGamePatcher VR: SkyrimVRTools not found - VR interactions disabled");
+			RE::SendHUDMessage::ShowHUDMessage("InGamePatcher VR: SkyrimVRTools not found - VR interactions disabled");
 			spdlog::warn("Displayed user notification: SkyrimVRTools missing");
 		}
 
@@ -291,7 +291,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 
 		// Notify user if VR interactivity is unavailable due to missing dependency
 		if (InputManager::GetSingleton()->IsSkyrimVRToolsMissing()) {
-			RE::DebugNotification("InGamePatcher VR: SkyrimVRTools not found - VR interactions disabled");
+			RE::SendHUDMessage::ShowHUDMessage("InGamePatcher VR: SkyrimVRTools not found - VR interactions disabled");
 			spdlog::warn("Displayed user notification: SkyrimVRTools missing");
 		}
 

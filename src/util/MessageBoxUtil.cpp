@@ -9,10 +9,10 @@ namespace MessageBoxUtil
         MessageBoxResultCallback(Callback callback) : _callback(std::move(callback)) {}
         ~MessageBoxResultCallback() override = default;
 
-        void Run(RE::IMessageBoxCallback::Message message) override
+        void Run(std::uint8_t a_button) override
         {
             if (_callback) {
-                _callback(static_cast<unsigned int>(message));
+                _callback(a_button);
             }
         }
 
@@ -60,7 +60,7 @@ namespace MessageBoxUtil
         }
 
         // Queue the message box for display
-        messageBox->QueueMessage();
+        RE::MessageBoxMenu::QueueMessage(messageBox);
     }
 
     void ShowOK(const std::string& bodyText)

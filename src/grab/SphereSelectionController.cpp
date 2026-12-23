@@ -26,7 +26,7 @@ namespace {
             case RE::COL_LAYER::kDebrisSmall:
             case RE::COL_LAYER::kDebrisLarge:
             case RE::COL_LAYER::kTransparentSmallAnim:
-            case RE::COL_LAYER::kClutterLarge:
+            case RE::COL_LAYER::kWard:
             case RE::COL_LAYER::kTerrain:
             case RE::COL_LAYER::kGround:
                 return true;

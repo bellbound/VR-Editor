@@ -79,7 +79,7 @@ void ResetCurrentCellEdits(RE::StaticFunctionTag*)
         cellName = fmt::format("{:08X}", cell->GetFormID());
     }
 
-    RE::DebugNotification(fmt::format("VR Editor: Resetting {}...", cellName).c_str());
+    RE::SendHUDMessage::ShowHUDMessage(fmt::format("VR Editor: Resetting {}...", cellName).c_str());
 
     auto* registry = Persistence::ChangedObjectRegistry::GetSingleton();
     auto entries = registry->ExtractEntriesForCell(cellFormKey);
@@ -199,7 +199,7 @@ void ResetCurrentCellEdits(RE::StaticFunctionTag*)
     if (removedAddedCount > 0) {
         message += fmt::format(", removed {} added objects", removedAddedCount);
     }
-    RE::DebugNotification(message.c_str());
+    RE::SendHUDMessage::ShowHUDMessage(message.c_str());
 }
 
 bool Bind(VM* a_vm)

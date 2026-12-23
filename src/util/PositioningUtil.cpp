@@ -254,7 +254,7 @@ void MoveTo(RE::TESObjectREFR* ref, RE::TESObjectCELL* cell, RE::TESWorldSpace* 
 
     using func_t = void(RE::TESObjectREFR*, const RE::ObjectRefHandle&, RE::TESObjectCELL*,
                         RE::TESWorldSpace*, const RE::NiPoint3&, const RE::NiPoint3&);
-    REL::Relocation<func_t> func{RE::Offset::TESObjectREFR::MoveTo};
+    REL::Relocation<func_t> func{RELOCATION_ID(56227, 56626)};
     func(ref, RE::ObjectRefHandle(), cell, worldspace, position, angle);
 }
 

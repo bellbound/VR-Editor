@@ -73,8 +73,8 @@ public:
         if (interfaceVersion > P3DUI::P3DUI_INTERFACE_VERSION) {
             spdlog::warn("SelectionMenu::Initialize - 3DUI interface version {} is newer than expected version {}",
                 interfaceVersion, P3DUI::P3DUI_INTERFACE_VERSION);
-            RE::DebugNotification("[In-Game Patcher] Incompatible 3DUI Version detected");
-            RE::DebugNotification("[In-Game Patcher] Please update to the latest version");
+            RE::SendHUDMessage::ShowHUDMessage("[In-Game Patcher] Incompatible 3DUI Version detected");
+            RE::SendHUDMessage::ShowHUDMessage("[In-Game Patcher] Please update to the latest version");
         }
 
         // Register B button callback for quick-select menu (edit mode only)
@@ -204,7 +204,7 @@ public:
         if (!m_menuSetup) {
             if (!MenuStateManager::GetSingleton()->EnsureSelectionMenuReady()) {
                 spdlog::error("SelectionMenu::ShowAtHand - Failed to initialize menu");
-                RE::DebugNotification("[In-Game Patcher] Menu failed to initialize");
+                RE::SendHUDMessage::ShowHUDMessage("[In-Game Patcher] Menu failed to initialize");
                 return;
             }
         }

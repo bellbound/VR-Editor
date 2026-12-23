@@ -28,7 +28,7 @@ namespace {
             case RE::COL_LAYER::kDebrisSmall:       // Small debris
             case RE::COL_LAYER::kDebrisLarge:       // Large debris
             case RE::COL_LAYER::kTransparentSmallAnim: // Animated thin objects
-            case RE::COL_LAYER::kClutterLarge:      // Large clutter objects
+            case RE::COL_LAYER::kWard:      // Large clutter objects
             case RE::COL_LAYER::kTerrain:           // Terrain objects
             case RE::COL_LAYER::kGround:            // Ground objects
                 return true;

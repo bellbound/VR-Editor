@@ -194,7 +194,7 @@ bool EditModeTransitioner::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
                 // and all subsequent tutorial flow via message boxes)
                 if (!tutorialManager->OnGrabGrabEditModeEnter()) {
                     // Tutorial already shown, just show the normal notification
-                    RE::DebugNotification("Entered Edit mode, hold B to show menu");
+                    RE::SendHUDMessage::ShowHUDMessage("Entered Edit mode, hold B to show menu");
                 }
                 // If tutorial was shown, it handles all messaging via message boxes
             }

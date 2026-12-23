@@ -64,8 +64,8 @@ RaycastResult CastRay(const RE::NiPoint3& origin, const RE::NiPoint3& direction,
     // Format: upper 16 bits = system group, lower 7 bits = collision layer
     auto* collisionFilter = RE::bhkCollisionFilter::GetSingleton();
     if (collisionFilter) {
-        pickData.rayInput.filterInfo = (collisionFilter->GetNewSystemGroup() << 16) |
-                                        static_cast<std::uint32_t>(sourceLayer);
+        pickData.rayInput.filterInfo.SetSystemGroup(collisionFilter->GetNewSystemGroup());
+        pickData.rayInput.filterInfo.SetCollisionLayer(sourceLayer);
     }
 
     physicsWorld->PickObject(pickData);
