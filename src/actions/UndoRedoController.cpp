@@ -330,6 +330,14 @@ void UndoRedoController::PerformUndo()
                     spdlog::info("  [{}/{}] {} ({:08X}) disabled", i + 1,
                         static_cast<int>(act.copiedObjects.size()), name, copy.createdFormId);
                 }
+            } else if constexpr (std::is_same_v<T, BatchAction>) {
+                for (const auto& st : act.moved) ApplyTransformWithEuler(st.formId, st.initialTransform, st.initialEulerAngles);
+                for (const auto& del : act.removed) EnableObject(del.formId);
+                for (const auto& copy : act.added) DisableObject(copy.createdFormId);
+
+                notif->Show("Undo: {}", act.label);
+                spdlog::info("Undo: {} ({} moved, {} removed, {} added)",
+                    act.label, act.moved.size(), act.removed.size(), act.added.size());
             }
         }, *action);
 
@@ -435,6 +443,14 @@ void UndoRedoController::PerformRedo()
                 spdlog::info("  [{}/{}] {} ({:08X}) re-enabled", i + 1,
                     static_cast<int>(act.copiedObjects.size()), name, copy.createdFormId);
             }
+        } else if constexpr (std::is_same_v<T, BatchAction>) {
+            for (const auto& st : act.moved) ApplyTransformWithEuler(st.formId, st.changedTransform, st.changedEulerAngles);
+            for (const auto& del : act.removed) DisableObject(del.formId);
+            for (const auto& copy : act.added) EnableObject(copy.createdFormId);
+
+            notif->Show("Redo: {}", act.label);
+            spdlog::info("Redo: {} ({} moved, {} removed, {} added)",
+                act.label, act.moved.size(), act.removed.size(), act.added.size());
         }
     }, *action);
 

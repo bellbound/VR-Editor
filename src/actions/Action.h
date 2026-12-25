@@ -4,6 +4,7 @@
 #include <RE/N/NiTransform.h>
 #include <RE/F/FormTypes.h>
 #include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -129,6 +130,14 @@ struct CopyAction : ActionBase {
     }
 };
 
+// BatchAction: Moves, additions and removals that another mod made as one step (IGP_RecordChanges)
+struct BatchAction : ActionBase {
+    std::string label;
+    std::vector<SingleTransform> moved;
+    std::vector<SingleDelete> removed;
+    std::vector<SingleCopy> added;
+};
+
 // ActionType enum for runtime type identification
 enum class ActionType : uint8_t {
     Transform,
@@ -136,11 +145,12 @@ enum class ActionType : uint8_t {
     Selection,
     Delete,
     Copy,
+    Batch,
 };
 
 // ActionData: Type-safe variant holding any action type's data
 // Using std::variant allows different action types while maintaining type safety
-using ActionData = std::variant<TransformAction, MultiTransformAction, SelectionAction, DeleteAction, CopyAction>;
+using ActionData = std::variant<TransformAction, MultiTransformAction, SelectionAction, DeleteAction, CopyAction, BatchAction>;
 
 // Helper to get ActionType from ActionData
 inline ActionType GetActionType(const ActionData& data) {

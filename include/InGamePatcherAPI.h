@@ -13,7 +13,7 @@
 //   4. Call functions as needed
 //
 // Example:
-//   auto hDLL = LoadLibraryA("InGamePatcherVR");
+//   auto hDLL = GetModuleHandleA("VREditor");
 //   if (hDLL) {
 //       auto GetAPIVersion = (IGP_GetAPIVersionFn)GetProcAddress(hDLL, "IGP_GetAPIVersion");
 //       if (GetAPIVersion && GetAPIVersion() >= 1) {
@@ -52,7 +52,7 @@
 // =============================================================================
 
 // Current API version - increment when adding new functions
-constexpr uint32_t IGP_API_VERSION = 1;
+constexpr uint32_t IGP_API_VERSION = 2;
 
 // =============================================================================
 // Types
@@ -64,6 +64,20 @@ enum IGP_EditModeState : uint32_t {
     IGP_State_Selecting = 1,         // Ray-based selection mode
     IGP_State_RemotePlacement = 2,   // Object being positioned
     IGP_State_Unknown = 0xFFFFFFFF
+};
+
+enum IGP_ChangeKind : uint32_t {
+    IGP_Change_Move = 0,
+    IGP_Change_Add = 1,     // the reference exists already, made with forcePersist
+    IGP_Change_Remove = 2   // the reference is disabled already
+};
+
+// One change that has been made to a reference. Angles in radians, as the reference has them.
+struct IGP_Change {
+    uint32_t kind;
+    uint32_t formID;
+    float fromPosition[3], fromAngle[3], fromScale;   // Add: ignored
+    float toPosition[3], toAngle[3], toScale;         // Remove: ignored
 };
 
 // Callback for edit mode changes
@@ -104,6 +118,10 @@ typedef void (*IGP_RegisterEditModeCallbackFn)(IGP_EditModeCallback callback);
 typedef void (*IGP_UnregisterEditModeCallbackFn)(IGP_EditModeCallback callback);
 typedef void (*IGP_RegisterSelectionCallbackFn)(IGP_SelectionCallback callback);
 typedef void (*IGP_UnregisterSelectionCallbackFn)(IGP_SelectionCallback callback);
+
+// Changes made by another mod (since version 2)
+typedef uint64_t (*IGP_RecordChangesFn)(const IGP_Change* changes, uint32_t count, const char* label);
+typedef bool (*IGP_UndoChangesFn)(uint64_t id);
 
 // =============================================================================
 // API Function Declarations
@@ -204,6 +222,13 @@ IGP_API void IGP_UnregisterSelectionCallback(IGP_SelectionCallback callback);
 // Helper for Loading API at Runtime
 // =============================================================================
 
+// Takes changes that have been made into the undo history, the save and the INI files, as one step.
+// `label` is what undo shows. Returns the step's id, 0 when nothing could be taken. Actors are left out.
+IGP_API uint64_t IGP_RecordChanges(const IGP_Change* changes, uint32_t count, const char* label);
+
+// Undoes that step; false when something newer stands in the history.
+IGP_API bool IGP_UndoChanges(uint64_t id);
+
 #ifndef IN_GAME_PATCHER_EXPORTS
 
 #include <windows.h>
@@ -228,12 +253,14 @@ namespace InGamePatcherAPI {
     inline IGP_UnregisterEditModeCallbackFn UnregisterEditModeCallback = nullptr;
     inline IGP_RegisterSelectionCallbackFn RegisterSelectionCallback = nullptr;
     inline IGP_UnregisterSelectionCallbackFn UnregisterSelectionCallback = nullptr;
+    inline IGP_RecordChangesFn RecordChanges = nullptr;
+    inline IGP_UndoChangesFn UndoChanges = nullptr;
 
     // Attempts to load the In-Game Patcher DLL and populate function pointers
     // Returns true if DLL was found and API version is compatible
     // Returns false if DLL not found or API version mismatch
     inline bool FindFunctions() {
-        auto hDLL = LoadLibraryA("InGamePatcherVR");
+        auto hDLL = GetModuleHandleA("VREditor");
         if (!hDLL) {
             return false;
         }
@@ -261,6 +288,8 @@ namespace InGamePatcherAPI {
         UnregisterEditModeCallback = (IGP_UnregisterEditModeCallbackFn)GetProcAddress(hDLL, "IGP_UnregisterEditModeCallback");
         RegisterSelectionCallback = (IGP_RegisterSelectionCallbackFn)GetProcAddress(hDLL, "IGP_RegisterSelectionCallback");
         UnregisterSelectionCallback = (IGP_UnregisterSelectionCallbackFn)GetProcAddress(hDLL, "IGP_UnregisterSelectionCallback");
+        RecordChanges = (IGP_RecordChangesFn)GetProcAddress(hDLL, "IGP_RecordChanges");
+        UndoChanges = (IGP_UndoChangesFn)GetProcAddress(hDLL, "IGP_UndoChanges");
 
         return true;
     }

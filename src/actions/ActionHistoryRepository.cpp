@@ -82,6 +82,18 @@ namespace {
         return formKey.empty() ? fmt::format("0x{:08X}~DYNAMIC", ref->GetFormID()) : formKey;
     }
 
+    // The parts of a batch as actions of their own, for the registry
+    std::vector<ActionData> Parts(const BatchAction& batch) {
+        MultiTransformAction moved;
+        moved.transforms = batch.moved;
+        DeleteAction removed;
+        removed.deletedObjects = batch.removed;
+        CopyAction added;
+        added.copiedObjects = batch.added;
+        moved.actionId = removed.actionId = added.actionId = batch.actionId;
+        return {moved, removed, added};
+    }
+
     // Helper to register changed objects from an action with the ChangedObjectRegistry
     // Only TransformAction, MultiTransformAction, and DeleteAction modify object state
     // SelectionAction is skipped - it doesn't change the object itself
@@ -112,6 +124,19 @@ namespace {
                     if (auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(del.formId)) {
                         registry->RegisterDeletedIfNew(ref, del.baseFormId, del.transform, actionId);
                     }
+                }
+            } else if constexpr (std::is_same_v<T, CopyAction>) {
+                // Whoever made the copies has registered them; after an undo they are gone from the registry
+                for (const auto& copy : act.copiedObjects) {
+                    auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(copy.createdFormId);
+                    auto* base = ref ? ref->GetBaseObject() : nullptr;
+                    if (base && !registry->Contains(GetRegistryKey(ref))) {
+                        registry->RegisterCreatedObject(ref, base->GetFormID(), copy.transform, actionId);
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, BatchAction>) {
+                for (const auto& part : Parts(act)) {
+                    RegisterChangedObjectsFromAction(part, actionId);
                 }
             }
             // SelectionAction: Skip - doesn't modify object state
@@ -161,6 +186,10 @@ namespace {
                         }
                         registry->SetDeletedState(formKey, useChangedTransform);
                     }
+                }
+            } else if constexpr (std::is_same_v<T, BatchAction>) {
+                for (const auto& part : Parts(act)) {
+                    UpdateCurrentTransformsFromAction(part, useChangedTransform);
                 }
             }
             // SelectionAction: No state changes needed
@@ -414,6 +443,9 @@ std::optional<ActionData> ActionHistoryRepository::Redo()
     // Re-add to the actions map
     Util::ActionId id = GetActionId(action);
     m_actions.emplace(id, action);
+
+    // The undo may have taken the objects out of the registry
+    RegisterChangedObjectsFromAction(action, id);
 
     // Update current transforms for BOS export (use changed transforms - redoing)
     UpdateCurrentTransformsFromAction(action, true);  // true = use changedTransform

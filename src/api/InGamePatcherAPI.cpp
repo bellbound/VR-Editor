@@ -9,6 +9,12 @@
 #include "../EditModeStateManager.h"
 #include "../selection/SelectionState.h"
 #include "../selection/HoverStateManager.h"
+#include "../actions/ActionHistoryRepository.h"
+#include "../actions/UndoRedoController.h"
+#include "../persistence/ChangedObjectRegistry.h"
+#include "../persistence/CreatedObjectTracker.h"
+#include "../persistence/FormKeyUtil.h"
+#include "../util/RotationMath.h"
 #include "../log.h"
 
 #include <RE/Skyrim.h>
@@ -332,4 +338,70 @@ IGP_API void IGP_UnregisterSelectionCallback(IGP_SelectionCallback callback) {
         g_selectionCallbacks.erase(it);
         SKSE::log::debug("IGP: Unregistered selection callback");
     }
+}
+
+namespace {
+    RE::NiTransform ToTransform(const float (&position)[3], const float (&angle)[3], float scale) {
+        RE::NiTransform transform;
+        transform.translate = { position[0], position[1], position[2] };
+        transform.rotate = Util::RotationMath::EulerToMatrix({ angle[0], angle[1], angle[2] });
+        transform.scale = scale;
+        return transform;
+    }
+}
+
+IGP_API uint64_t IGP_RecordChanges(const IGP_Change* changes, uint32_t count, const char* label) {
+    if (!changes) {
+        return 0;
+    }
+
+    Actions::BatchAction batch;
+    batch.actionId = Util::UUID::Generate();
+    batch.label = label && *label ? label : "Changes";
+
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto& change = changes[i];
+        auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(change.formID);
+        auto* base = ref ? ref->GetBaseObject() : nullptr;
+        if (!base || ref->As<RE::Actor>()) {
+            SKSE::log::warn("IGP_RecordChanges: {:08X} left out", change.formID);
+            continue;
+        }
+
+        const auto from = ToTransform(change.fromPosition, change.fromAngle, change.fromScale);
+        const auto to = ToTransform(change.toPosition, change.toAngle, change.toScale);
+        if (change.kind == IGP_Change_Move) {
+            Actions::SingleTransform moved;
+            moved.formId = change.formID;
+            moved.initialTransform = from;
+            moved.changedTransform = to;
+            moved.initialEulerAngles = { change.fromAngle[0], change.fromAngle[1], change.fromAngle[2] };
+            moved.changedEulerAngles = { change.toAngle[0], change.toAngle[1], change.toAngle[2] };
+            batch.moved.push_back(moved);
+        } else if (change.kind == IGP_Change_Remove) {
+            batch.removed.push_back({ change.formID, base->GetFormID(), from });
+        } else if (change.kind == IGP_Change_Add) {
+            batch.added.push_back({ 0, change.formID, to });
+            if (auto* cell = ref->GetParentCell()) {
+                Persistence::CreatedObjectTracker::GetSingleton()->Add(
+                    ref, base->GetFormID(), Persistence::FormKeyUtil::BuildFormKey(cell));
+            }
+        }
+    }
+
+    if (batch.moved.empty() && batch.removed.empty() && batch.added.empty()) {
+        return 0;
+    }
+    SKSE::log::info("IGP_RecordChanges: {} ({} moved, {} removed, {} added)",
+        batch.label, batch.moved.size(), batch.removed.size(), batch.added.size());
+    return Actions::ActionHistoryRepository::GetSingleton()->Add(std::move(batch)).Value();
+}
+
+IGP_API bool IGP_UndoChanges(uint64_t id) {
+    auto last = Actions::ActionHistoryRepository::GetSingleton()->GetLast();
+    if (!last || Actions::GetActionId(*last).Value() != id) {
+        return false;
+    }
+    Actions::UndoRedoController::GetSingleton()->PerformUndo();
+    return true;
 }
