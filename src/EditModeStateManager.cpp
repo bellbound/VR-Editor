@@ -415,6 +415,10 @@ void EditModeStateManager::EnterIdle()
     } else if (oldState == EditModeState::SphereSelecting) {
         Grab::SphereSelectionController::GetSingleton()->StopSelection();
         // StopSelection() already clears SphereHoverStateManager
+    } else if (oldState == EditModeState::RemotePlacement) {
+        // Otherwise the objects keep their collision off and the next grab moves these ones again
+        Grab::RemoteGrabController::GetSingleton()->OnExit();
+        m_enteredRemotePlacementFromHold = false;
     }
 
     m_state = EditModeState::Idle;

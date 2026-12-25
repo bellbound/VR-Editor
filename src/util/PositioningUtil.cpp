@@ -1,4 +1,5 @@
 #include "PositioningUtil.h"
+#include "RotationMath.h"
 #include "../log.h"
 #include <cmath>
 
@@ -18,83 +19,6 @@ void SetAngleNative(RE::TESObjectREFR* ref, const RE::NiPoint3& angle)
     using func_t = void(RE::TESObjectREFR*, const RE::NiPoint3&);
     REL::Relocation<func_t> func{RELOCATION_ID(19359, 19786)};
     func(ref, angle);
-}
-
-RE::NiPoint3 MatrixToEulerAngles(const RE::NiMatrix3& m)
-{
-    RE::NiPoint3 angles;
-
-    // Extract Euler angles from rotation matrix
-    // Skyrim uses ZYX rotation order (yaw, pitch, roll)
-    float sy = std::sqrt(m.entry[0][0] * m.entry[0][0] + m.entry[1][0] * m.entry[1][0]);
-    bool singular = sy < 1e-6f;
-
-    if (!singular) {
-        angles.x = std::atan2(m.entry[2][1], m.entry[2][2]);  // Pitch (X)
-        angles.y = std::atan2(-m.entry[2][0], sy);             // Roll (Y)
-        angles.z = std::atan2(m.entry[1][0], m.entry[0][0]);   // Yaw (Z)
-    } else {
-        angles.x = std::atan2(-m.entry[1][2], m.entry[1][1]);
-        angles.y = std::atan2(-m.entry[2][0], sy);
-        angles.z = 0.0f;
-    }
-
-    return angles;
-}
-
-RE::NiPoint3 SurfaceNormalToEuler(const RE::NiPoint3& normal, float preservedYaw)
-{
-    // Derive pitch and roll directly from surface normal, preserving yaw.
-    //
-    // Mathematical derivation:
-    // For Skyrim's ZYX Euler order, the rotation matrix R = Rx(pitch) * Ry(roll) * Rz(yaw).
-    // The Z-column of R (column 2) is the direction the object's local Z-axis points.
-    // We want this to equal the surface normal.
-    //
-    // For R = Rx(p) * Ry(r) (ignoring yaw which only affects XY orientation):
-    // Z-column = [sin(r), -sin(p)*cos(r), cos(p)*cos(r)]
-    //
-    // Given normal = (nx, ny, nz), we solve:
-    //   sin(r) = nx
-    //   -sin(p)*cos(r) = ny
-    //   cos(p)*cos(r) = nz
-    //
-    // From the normal being unit length: nx² + ny² + nz² = 1
-    // So cos²(r) = 1 - sin²(r) = 1 - nx² = ny² + nz²
-    //
-    // Therefore:
-    //   roll  = atan2(nx, sqrt(ny² + nz²))
-    //   pitch = atan2(-ny, nz)  [when cos(r) ≠ 0]
-    //
-    // This decomposition is stable except when the normal is nearly horizontal
-    // (pointing in ±X direction), which is a gimbal lock case we handle specially.
-
-    RE::NiPoint3 angles;
-
-    float nx = normal.x;
-    float ny = normal.y;
-    float nz = normal.z;
-
-    // cos²(roll) = ny² + nz²
-    float cosRollSq = ny * ny + nz * nz;
-    float cosRoll = std::sqrt(cosRollSq);
-
-    if (cosRoll > 1e-6f) {
-        // Normal case: surface is not a vertical wall facing ±X
-        angles.y = std::atan2(nx, cosRoll);     // Roll (Y rotation)
-        angles.x = std::atan2(-ny, nz);         // Pitch (X rotation)
-    } else {
-        // Gimbal lock: surface normal is nearly horizontal (pointing ±X)
-        // In this case, pitch and yaw become coupled. We preserve yaw and set pitch=0.
-        angles.y = (nx > 0) ? (3.14159265f / 2.0f) : (-3.14159265f / 2.0f);  // ±90° roll
-        angles.x = 0.0f;
-    }
-
-    // Yaw is preserved from the original Euler angles + any delta
-    // This is the LOSSLESS part - we never convert yaw through a matrix
-    angles.z = preservedYaw;
-
-    return angles;
 }
 
 RE::NiMatrix3 RotationAroundZ(float angle)
@@ -191,34 +115,14 @@ void RestoreCollision(RE::TESObjectREFR* ref, CollisionState& state)
     state.wasDisabled = false;
 }
 
-void ApplyTransformDuringGrab(RE::TESObjectREFR* ref, const RE::NiTransform& transform, bool updateRotation)
+void ApplyTransformDuringGrab(RE::TESObjectREFR* ref, const RE::NiPoint3& position, const RE::NiPoint3& angles)
 {
-    if (!ref) return;
+    if (!ref || !ref->Get3D()) return;
 
-    auto* node = ref->Get3D();
-    if (!node) return;
-
-    // Update position via native function
-    SetPositionNative(ref, transform.translate);
-
-    // Sync the 3D scene node position with game data - this triggers proper render updates
-    // IMPORTANT: This must be called BEFORE setting rotation, because it overwrites the
-    // entire node transform from game data!
+    // Update3DPosition rebuilds the node from the game data, so set both first
+    SetPositionNative(ref, position);
+    SetAngleNative(ref, angles);
     ref->Update3DPosition(true);
-
-    // CRITICAL: Set rotation AFTER Update3DPosition to avoid it being overwritten.
-    // We set rotation directly on the NiNode to avoid Matrix→Euler→Matrix round-trip.
-    // The lossy Euler conversion causes rotation snapping/flipping due to:
-    //   - atan2 quadrant ambiguity
-    //   - Multiple Euler representations for the same rotation
-    //   - Sign convention mismatches with the engine
-    //
-    // We only convert to Euler in FinalizeStaticObjectPosition at the END of the grab.
-    if (updateRotation) {
-        node->world.rotate = transform.rotate;
-    }
-
-   
 }
 
 void FinalizeStaticObjectPosition(RE::TESObjectREFR* ref, const RE::NiTransform& transform)
@@ -234,7 +138,7 @@ void FinalizeStaticObjectPosition(RE::TESObjectREFR* ref, const RE::NiTransform&
     // The native SetPositionNative alone doesn't fully sync Havok when collision
     // was previously disabled.
 
-    RE::NiPoint3 angles = MatrixToEulerAngles(transform.rotate);
+    RE::NiPoint3 angles = Util::RotationMath::MatrixToEuler(transform.rotate);
 
     // Use the CommonLib SetPosition/SetAngle which may do additional sync
     ref->SetPosition(transform.translate);

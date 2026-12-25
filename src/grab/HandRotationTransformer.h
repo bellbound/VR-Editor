@@ -11,11 +11,10 @@ namespace Grab {
 // 1. Call Start() when the user begins rotation (e.g., trigger pressed)
 // 2. Call Update() each frame to get the smoothed rotation delta
 // 3. Call GetRotationDelta() to get the current rotation delta (matrix)
-// 4. Call GetEulerDelta() to get the current rotation delta (euler angles)
-// 5. Call Finish() when done - this "bakes in" the rotation so it doesn't snap back
+// 4. Call Finish() when done - this "bakes in" the rotation so it doesn't snap back
 //
 // Features:
-// - Inverted rotation (moving hand left rotates object right)
+// - The object turns with the hand, in world space
 // - Smoothed rotation using exponential interpolation
 // - Tracks cumulative rotation across the gesture
 class HandRotationTransformer
@@ -39,11 +38,7 @@ public:
     bool IsActive() const { return m_isActive; }
 
     // Get the current (smoothed) rotation delta as a matrix
-    // This is the rotation to apply to objects (already inverted)
     RE::NiMatrix3 GetRotationDelta() const { return m_smoothedRotation; }
-
-    // Get the current (smoothed) rotation delta as euler angles
-    RE::NiPoint3 GetEulerDelta() const;
 
     // Smoothing speed (higher = more responsive)
     void SetSmoothingSpeed(float speed) { m_smoothingSpeed = speed; }
@@ -52,7 +47,12 @@ public:
     // Get the accumulated (baked) rotation from previous gestures
     // This persists across Start/Finish cycles within the same grab session
     RE::NiMatrix3 GetAccumulatedRotation() const { return m_accumulatedRotation; }
-    RE::NiPoint3 GetAccumulatedEulerDelta() const;
+
+    // Everything so far: finished gestures plus the one in progress
+    RE::NiMatrix3 GetTotalRotation() const
+    {
+        return m_isActive ? MultiplyRotations(m_smoothedRotation, m_accumulatedRotation) : m_accumulatedRotation;
+    }
 
     // Reset all state (call when exiting grab mode entirely)
     void Reset();

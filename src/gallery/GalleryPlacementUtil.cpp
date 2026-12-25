@@ -71,8 +71,7 @@ RE::TESObjectREFR* GalleryPlacementUtil::PlaceInFrontOfPlayer(const GalleryItem&
 
     // Apply the original scale from when the object was saved to gallery
     if (item.originalScale > 0.0f && item.originalScale != 1.0f) {
-        // refScale is stored as percentage (1.0 = 100%)
-        newRef->GetReferenceRuntimeData().refScale = static_cast<uint16_t>(item.originalScale * 100.0f);
+        newRef->SetScale(item.originalScale);  // Rounds, and updates 3D that is already loaded
     }
 
     newRef->Update3DPosition(true);

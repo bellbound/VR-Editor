@@ -12,6 +12,7 @@
 #include "../visuals/ObjectHighlighter.h"
 #include "../util/ActionLogger.h"
 #include "../log.h"
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -20,7 +21,22 @@ namespace Grab {
 // Bring rotation math utilities into scope
 using Util::RotationMath::ExtractZRotation;
 using Util::RotationMath::EulerToMatrix;
-using Util::RotationMath::RotatePointAroundZ;
+
+namespace {
+
+// Largest difference between two rotation matrices' entries, about the angle in radians when small
+float MaxDifference(const RE::NiMatrix3& a, const RE::NiMatrix3& b)
+{
+    float largest = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            largest = (std::max)(largest, std::abs(a.entry[i][j] - b.entry[i][j]));
+        }
+    }
+    return largest;
+}
+
+} // namespace
 
 RemoteGrabController* RemoteGrabController::GetSingleton()
 {
@@ -288,6 +304,9 @@ void RemoteGrabController::OnEnter()
                 m_distance = distance;
                 m_centerPoint = npcPos;
 
+                // The ray hits the body but the position is at the feet
+                m_grabOffset = npcPos - CalculateTargetPosition();
+
                 // Initialize smoother for position
                 RE::NiTransform centerTransform;
                 centerTransform.translate = m_centerPoint;
@@ -492,27 +511,21 @@ void RemoteGrabController::OnExit()
         // The rotation/translation is now included in the final placement, so we don't want duplicate undo entries
         RemoveLeftHandUndoEntries();
 
-        // Restore collisions that were disabled during the grab
+        const auto finalTransforms = ComputeFinalTransforms();
+
         RestoreCollisionsOnExit();
 
-        // Log before/after transforms of all grabbed objects
         Util::ActionLogger::LogHeader("RemoteGrab END", m_objects.size());
-        for (int i = 0; i < static_cast<int>(m_objects.size()); ++i) {
+        for (size_t i = 0; i < m_objects.size(); ++i) {
             const auto& obj = m_objects[i];
-            if (!obj.ref || !obj.ref->Get3D()) continue;
-            RE::NiPoint3 currentPos = obj.ref->Get3D()->world.translate;
-            RE::NiPoint3 currentEuler = obj.ref->GetAngle();
-            float currentScale = obj.ref->Get3D()->world.scale;
-            Util::ActionLogger::LogChange(i + 1, static_cast<int>(m_objects.size()), obj.formId,
+            const auto& final = finalTransforms[i];
+            Util::ActionLogger::LogChange(static_cast<int>(i) + 1, static_cast<int>(m_objects.size()), obj.formId,
                 obj.initialTransform.translate, obj.initialEulerAngles, obj.initialTransform.scale,
-                currentPos, currentEuler, currentScale);
+                final.transform.translate, final.eulerAngles, final.transform.scale);
         }
 
-        // Record actions for undo
-        RecordActions();
-
-        // Finalize positions (sync Havok, etc.)
-        FinalizePositions();
+        RecordActions(finalTransforms);
+        FinalizePositions(finalTransforms);
     }
 
     // Clear state
@@ -616,7 +629,7 @@ void RemoteGrabController::UpdateNPCMode(float deltaTime)
 
     // Calculate target position and smooth
     RE::NiTransform target;
-    target.translate = CalculateTargetPosition();
+    target.translate = CalculateTargetPosition() + m_grabOffset;
     target.rotate = RE::NiMatrix3();  // Identity - no rotation for NPCs
     target.scale = 1.0f;
 
@@ -794,111 +807,68 @@ RE::NiPoint3 RemoteGrabController::CalculateTargetPosition() const
     };
 }
 
-void RemoteGrabController::ApplyTransformToObject(RE::TESObjectREFR* ref, const RE::NiTransform& transform)
+GroupPlacement RemoteGrabController::MakePlacement(const RE::NiPoint3& center, float angle) const
 {
-    if (!ref) {
-        return;
-    }
+    GroupPlacement placement;
+    placement.center = center;
+    placement.angle = angle;
+    placement.handRotation = m_rotationTransformer.GetTotalRotation();
+    placement.scale = m_accumulatedScaleMultiplier;
 
-    // Use the shared positioning utility
-    PositioningUtil::ApplyTransformDuringGrab(ref, transform, true);
+    if (!m_objects.empty() && m_snapController.IsEnabled() && m_snapController.IsRotationSnappingEnabled()) {
+        // Snap the first object's yaw and turn the whole group by the same amount, so it keeps its shape
+        float yaw = m_objects[0].initialEulerAngles.z;
+        placement.angle = yaw - m_snapController.SnapYaw(yaw - angle);
+    }
+    return placement;
+}
+
+std::vector<RE::TESObjectREFR*> RemoteGrabController::GetGrabbedRefs() const
+{
+    std::vector<RE::TESObjectREFR*> refs;
+    refs.reserve(m_objects.size());
+    for (const auto& obj : m_objects) {
+        refs.push_back(obj.ref);
+    }
+    return refs;
 }
 
 void RemoteGrabController::UpdateAllObjects(const RE::NiPoint3& centerPos, const RE::NiMatrix3& rotation, float deltaTime)
 {
-    // Extract the smoothed Z angle from the rotation matrix
-    float rawAngle = ExtractZRotation(rotation);
-
-    // Compute snapped/smoothed position and angle via snap controller
-    // When snap mode is enabled, positions are snapped to grid then motion-smoothed
-    // Rotation grid snapping is handled per-object in RemoteGrabTransformCalculator
-    auto snapResult = m_snapController.ComputeSmoothedSnap(centerPos, rawAngle, deltaTime);
-    RE::NiPoint3 displayCenter = snapResult.position;
-    float smoothedAngle = snapResult.zAngle;
-
-    // Get total left-hand rotation: accumulated (from previous gestures) + current (if active)
-    // This is the key to preventing rotation from snapping back on release
-    RE::NiMatrix3 totalLeftHandRotation = m_rotationTransformer.GetAccumulatedRotation();
-    RE::NiPoint3 totalLeftHandEuler = m_rotationTransformer.GetAccumulatedEulerDelta();
-
-    if (m_rotationTransformer.IsActive()) {
-        // Add current gesture's rotation on top of accumulated
-        RE::NiMatrix3 currentDelta = m_rotationTransformer.GetRotationDelta();
-        totalLeftHandRotation = PositioningUtil::MultiplyMatrices(currentDelta, totalLeftHandRotation);
-
-        RE::NiPoint3 currentEuler = m_rotationTransformer.GetEulerDelta();
-        totalLeftHandEuler.x += currentEuler.x;
-        totalLeftHandEuler.y += currentEuler.y;
-        totalLeftHandEuler.z += currentEuler.z;
-    }
-
-    // Check if any left-hand rotation is applied
-    bool hasLeftHandRotation = (std::abs(totalLeftHandEuler.x) > 0.001f ||
-                                std::abs(totalLeftHandEuler.y) > 0.001f ||
-                                std::abs(totalLeftHandEuler.z) > 0.001f);
+    auto snapResult = m_snapController.ComputeSmoothedSnap(centerPos, ExtractZRotation(rotation), deltaTime);
+    const GroupPlacement placement = MakePlacement(snapResult.position, snapResult.zAngle);
+    const auto grabbedRefs = GetGrabbedRefs();
 
     for (auto& obj : m_objects) {
         if (!obj.ref || !obj.ref->Get3D()) {
             continue;
         }
 
-        // Physics items should never snap to ground - they need to stay floating
-        // so they don't clip through surfaces or behave unexpectedly
-        bool shouldSnapToGround = m_groundSnapEnabled && !IsClutterOrPhysicsObject(obj.ref);
+        // Physics items stay floating so they don't clip through surfaces
+        bool groundSnap = m_groundSnapEnabled && !IsClutterOrPhysicsObject(obj.ref);
 
-        // Use centralized transform calculator with display (snapped+smoothed) values
-        // When grid mode is enabled, the calculator snaps each object's FINAL world rotation
-        // to the grid (e.g., 0°, 15°, 30°...) ensuring alignment with cell/world cardinal axes
-        ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
-            obj, displayCenter, smoothedAngle, shouldSnapToGround,
-            m_snapController.IsEnabled() && m_snapController.IsRotationSnappingEnabled(),
-            m_snapController.GetRotationGridDegrees());
-
-        // Store whether this object was ground-snapped for use in finalization
+        auto computed = RemoteGrabTransformCalculator::Calculate(obj, placement, groundSnap, grabbedRefs);
         obj.wasGroundSnapped = computed.groundSnapped;
 
-        // Apply left-hand rotation if any (group rotation around center)
-        if (hasLeftHandRotation) {
-            // Rotate position around group center (using display center)
-            RE::NiPoint3 offset = {
-                computed.transform.translate.x - displayCenter.x,
-                computed.transform.translate.y - displayCenter.y,
-                computed.transform.translate.z - displayCenter.z
-            };
-            // Matrix * point multiplication
-            RE::NiPoint3 rotatedOffset = {
-                totalLeftHandRotation.entry[0][0] * offset.x + totalLeftHandRotation.entry[0][1] * offset.y + totalLeftHandRotation.entry[0][2] * offset.z,
-                totalLeftHandRotation.entry[1][0] * offset.x + totalLeftHandRotation.entry[1][1] * offset.y + totalLeftHandRotation.entry[1][2] * offset.z,
-                totalLeftHandRotation.entry[2][0] * offset.x + totalLeftHandRotation.entry[2][1] * offset.y + totalLeftHandRotation.entry[2][2] * offset.z
-            };
-            computed.transform.translate = {
-                displayCenter.x + rotatedOffset.x,
-                displayCenter.y + rotatedOffset.y,
-                displayCenter.z + rotatedOffset.z
-            };
-
-            // Rotate object orientation
-            computed.transform.rotate = PositioningUtil::MultiplyMatrices(
-                totalLeftHandRotation, computed.transform.rotate);
-
-            // Add euler angle deltas
-            computed.eulerAngles.x += totalLeftHandEuler.x;
-            computed.eulerAngles.y += totalLeftHandEuler.y;
-            computed.eulerAngles.z += totalLeftHandEuler.z;
-        }
-
-        // Apply scale multiplier on top of initial scale
-        float finalScale = obj.initialTransform.scale * m_accumulatedScaleMultiplier;
-        computed.transform.scale = finalScale;
-
-        ApplyTransformToObject(obj.ref, computed.transform);
-
-        // Update game's angle data so rotation persists through Update3DPosition()
-        PositioningUtil::SetAngleNative(obj.ref, computed.eulerAngles);
-
-        // Apply scale directly to the object
-        obj.ref->SetScale(finalScale);
+        PositioningUtil::ApplyTransformDuringGrab(obj.ref, computed.transform.translate, computed.eulerAngles);
+        obj.ref->SetScale(computed.transform.scale);
     }
+}
+
+std::vector<ComputedObjectTransform> RemoteGrabController::ComputeFinalTransforms() const
+{
+    // The exact grid position, without the preview's motion smoothing
+    RE::NiTransform smoothed = m_smoother.GetCurrent();
+    const GroupPlacement placement = MakePlacement(
+        m_snapController.SnapToFinal(smoothed.translate), ExtractZRotation(smoothed.rotate));
+    const auto grabbedRefs = GetGrabbedRefs();
+
+    std::vector<ComputedObjectTransform> result;
+    result.reserve(m_objects.size());
+    for (const auto& obj : m_objects) {
+        result.push_back(RemoteGrabTransformCalculator::Calculate(obj, placement, obj.wasGroundSnapped, grabbedRefs));
+    }
+    return result;
 }
 
 void RemoteGrabController::UpdateRayVisualization()
@@ -921,78 +891,27 @@ void RemoteGrabController::UpdateRayVisualization()
     }
 }
 
-void RemoteGrabController::RecordActions()
+void RemoteGrabController::RecordActions(const std::vector<ComputedObjectTransform>& finalTransforms)
 {
     std::vector<Actions::SingleTransform> transforms;
     transforms.reserve(m_objects.size());
 
-    RE::NiTransform smoothed = m_smoother.GetCurrent();
-    float smoothedAngle = ExtractZRotation(smoothed.rotate);
-
-    // Apply grid snap to get the exact snapped position (without motion smoothing).
-    // Must match FinalizePositions so undo records the correct final position.
-    RE::NiPoint3 finalCenter = m_snapController.SnapToFinal(smoothed.translate);
-
-    // Get accumulated left-hand rotation (same as UpdateAllObjects)
-    RE::NiMatrix3 totalLeftHandRotation = m_rotationTransformer.GetAccumulatedRotation();
-    RE::NiPoint3 totalLeftHandEuler = m_rotationTransformer.GetAccumulatedEulerDelta();
-
-    bool hasLeftHandRotation = (std::abs(totalLeftHandEuler.x) > 0.001f ||
-                                std::abs(totalLeftHandEuler.y) > 0.001f ||
-                                std::abs(totalLeftHandEuler.z) > 0.001f);
-
-    for (const auto& obj : m_objects) {
+    for (size_t i = 0; i < m_objects.size(); ++i) {
+        const auto& obj = m_objects[i];
+        const auto& computed = finalTransforms[i];
         if (!obj.ref || !obj.ref->Get3D()) {
             continue;
         }
 
-        // Use centralized transform calculator with per-object ground snap state
-        // This preserves the snapped position/rotation that was shown during movement
-        // Grid settings ensure final recorded rotation matches what user saw on screen
-        ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
-            obj, finalCenter, smoothedAngle, obj.wasGroundSnapped,
-            m_snapController.IsEnabled() && m_snapController.IsRotationSnappingEnabled(),
-            m_snapController.GetRotationGridDegrees());
-
-        // Apply accumulated left-hand rotation (group rotation around center)
-        if (hasLeftHandRotation) {
-            // Rotate position around group center
-            RE::NiPoint3 offset = {
-                computed.transform.translate.x - finalCenter.x,
-                computed.transform.translate.y - finalCenter.y,
-                computed.transform.translate.z - finalCenter.z
-            };
-            RE::NiPoint3 rotatedOffset = {
-                totalLeftHandRotation.entry[0][0] * offset.x + totalLeftHandRotation.entry[0][1] * offset.y + totalLeftHandRotation.entry[0][2] * offset.z,
-                totalLeftHandRotation.entry[1][0] * offset.x + totalLeftHandRotation.entry[1][1] * offset.y + totalLeftHandRotation.entry[1][2] * offset.z,
-                totalLeftHandRotation.entry[2][0] * offset.x + totalLeftHandRotation.entry[2][1] * offset.y + totalLeftHandRotation.entry[2][2] * offset.z
-            };
-            computed.transform.translate = {
-                finalCenter.x + rotatedOffset.x,
-                finalCenter.y + rotatedOffset.y,
-                finalCenter.z + rotatedOffset.z
-            };
-
-            // Rotate object orientation
-            computed.transform.rotate = PositioningUtil::MultiplyMatrices(
-                totalLeftHandRotation, computed.transform.rotate);
-            computed.eulerAngles.x += totalLeftHandEuler.x;
-            computed.eulerAngles.y += totalLeftHandEuler.y;
-            computed.eulerAngles.z += totalLeftHandEuler.z;
-        }
-
-        // Apply scale multiplier on top of initial scale
-        float finalScale = obj.initialTransform.scale * m_accumulatedScaleMultiplier;
-        computed.transform.scale = finalScale;
-
         // Check if there was meaningful movement, scale change, or radius change
         float distSq = Util::RotationMath::DistanceSquared(
             computed.transform.translate, obj.initialTransform.translate);
-        float scaleChange = std::abs(finalScale - obj.initialTransform.scale);
+        float scaleChange = std::abs(computed.transform.scale - obj.initialTransform.scale);
+        float rotationChange = MaxDifference(computed.transform.rotate, EulerToMatrix(obj.initialEulerAngles));
         float radiusChange = m_lightRadiusMode ? std::abs(m_currentLightRadius - m_initialLightRadius) : 0.0f;
 
-        // Only include if movement was significant (> 1 unit), scale changed, or radius changed
-        if (distSq >= 1.0f || scaleChange > 0.001f || radiusChange > 1.0f) {
+        // 0.005 is about 0.3 degrees
+        if (distSq >= 1.0f || rotationChange > 0.005f || scaleChange > 0.001f || radiusChange > 1.0f) {
             Actions::SingleTransform st;
             st.formId = obj.formId;
             st.initialTransform = obj.initialTransform;
@@ -1019,83 +938,33 @@ void RemoteGrabController::RecordActions()
 
     if (transforms.size() == 1) {
         const auto& t = transforms[0];
-        history->AddTransform(t.formId, t.initialTransform, t.changedTransform,
-                              t.initialEulerAngles, t.changedEulerAngles);
+        Actions::TransformAction action(t.formId, t.initialTransform, t.changedTransform,
+                                        t.initialEulerAngles, t.changedEulerAngles);
+        action.initialRadius = t.initialRadius;
+        action.changedRadius = t.changedRadius;
+        history->Add(std::move(action));
         spdlog::info("RemoteGrabController: Recorded transform action for {:08X}", t.formId);
     } else {
+        spdlog::info("RemoteGrabController: Recording multi-transform action for {} objects", transforms.size());
         history->AddMultiTransform(std::move(transforms));
-        spdlog::info("RemoteGrabController: Recorded multi-transform action for {} objects", transforms.size());
     }
 }
 
-void RemoteGrabController::FinalizePositions()
+void RemoteGrabController::FinalizePositions(const std::vector<ComputedObjectTransform>& finalTransforms)
 {
-    RE::NiTransform smoothed = m_smoother.GetCurrent();
-    float smoothedAngle = ExtractZRotation(smoothed.rotate);
-
-    // Apply grid snap to get the exact snapped position (without motion smoothing).
-    // During preview, ComputeSmoothedSnap() snaps + smooths each frame. Here we need
-    // the final grid-snapped position to match what the user saw.
-    RE::NiPoint3 finalCenter = m_snapController.SnapToFinal(smoothed.translate);
-
-    // Get accumulated left-hand rotation (same as UpdateAllObjects)
-    RE::NiMatrix3 totalLeftHandRotation = m_rotationTransformer.GetAccumulatedRotation();
-    RE::NiPoint3 totalLeftHandEuler = m_rotationTransformer.GetAccumulatedEulerDelta();
-
-    bool hasLeftHandRotation = (std::abs(totalLeftHandEuler.x) > 0.001f ||
-                                std::abs(totalLeftHandEuler.y) > 0.001f ||
-                                std::abs(totalLeftHandEuler.z) > 0.001f);
-
     auto* deferredManager = DeferredCollisionUpdateManager::GetSingleton();
 
-    for (const auto& obj : m_objects) {
+    for (size_t i = 0; i < m_objects.size(); ++i) {
+        const auto& obj = m_objects[i];
+        const auto& computed = finalTransforms[i];
         if (!obj.ref || !obj.ref->Get3D()) {
             continue;
         }
 
-        // Use centralized transform calculator with per-object ground snap state
-        // This preserves the snapped position/rotation that was shown during movement
-        // Grid settings ensure finalized rotation matches what user saw on screen
-        ComputedObjectTransform computed = RemoteGrabTransformCalculator::Calculate(
-            obj, finalCenter, smoothedAngle, obj.wasGroundSnapped,
-            m_snapController.IsEnabled() && m_snapController.IsRotationSnappingEnabled(),
-            m_snapController.GetRotationGridDegrees());
-
-        // Apply accumulated left-hand rotation (group rotation around center)
-        if (hasLeftHandRotation) {
-            // Rotate position around group center
-            RE::NiPoint3 offset = {
-                computed.transform.translate.x - finalCenter.x,
-                computed.transform.translate.y - finalCenter.y,
-                computed.transform.translate.z - finalCenter.z
-            };
-            RE::NiPoint3 rotatedOffset = {
-                totalLeftHandRotation.entry[0][0] * offset.x + totalLeftHandRotation.entry[0][1] * offset.y + totalLeftHandRotation.entry[0][2] * offset.z,
-                totalLeftHandRotation.entry[1][0] * offset.x + totalLeftHandRotation.entry[1][1] * offset.y + totalLeftHandRotation.entry[1][2] * offset.z,
-                totalLeftHandRotation.entry[2][0] * offset.x + totalLeftHandRotation.entry[2][1] * offset.y + totalLeftHandRotation.entry[2][2] * offset.z
-            };
-            computed.transform.translate = {
-                finalCenter.x + rotatedOffset.x,
-                finalCenter.y + rotatedOffset.y,
-                finalCenter.z + rotatedOffset.z
-            };
-
-            // Rotate object orientation
-            computed.transform.rotate = PositioningUtil::MultiplyMatrices(
-                totalLeftHandRotation, computed.transform.rotate);
-            computed.eulerAngles.x += totalLeftHandEuler.x;
-            computed.eulerAngles.y += totalLeftHandEuler.y;
-            computed.eulerAngles.z += totalLeftHandEuler.z;
-        }
-
-        // Apply scale multiplier on top of initial scale
-        float finalScale = obj.initialTransform.scale * m_accumulatedScaleMultiplier;
-        computed.transform.scale = finalScale;
-
         // Sync game data with final position, angles, and scale
         obj.ref->SetPosition(computed.transform.translate);
         obj.ref->SetAngle(computed.eulerAngles);
-        obj.ref->SetScale(finalScale);
+        obj.ref->SetScale(computed.transform.scale);
         obj.ref->Update3DPosition(true);
 
         // Apply final light radius via ExtraRadius (persists through Disable/Enable cycle)
@@ -1106,8 +975,8 @@ void RemoteGrabController::FinalizePositions()
                 m_currentLightRadius, obj.formId, baseRad, m_currentLightRadius - baseRad, obj.ref->GetScale());
         }
 
-        spdlog::info("RemoteGrabController: Finalized {:08X} with lossless Euler (deltaZ={:.3f}, groundSnapped={}, leftHandRot={}, scale={:.3f})",
-            obj.formId, smoothedAngle, obj.wasGroundSnapped, hasLeftHandRotation, finalScale);
+        spdlog::info("RemoteGrabController: Finalized {:08X} (groundSnapped={}, scale={:.3f})",
+            obj.formId, computed.groundSnapped, computed.transform.scale);
 
         // Check if player is standing on this object - if so, defer the collision update
         if (deferredManager->RegisterForDeferredUpdate(obj.ref, computed.transform)) {
@@ -1292,12 +1161,8 @@ void RemoteGrabController::FinishLeftHandRotation()
     // so it doesn't snap back when trigger is released
     m_rotationTransformer.Finish();
 
-    // Check if any meaningful change occurred
-    RE::NiPoint3 totalRotation = m_rotationTransformer.GetAccumulatedEulerDelta();
-    float rotationMagnitude = std::abs(totalRotation.x) + std::abs(totalRotation.y) + std::abs(totalRotation.z);
-
-    // Skip if changes were negligible
-    if (rotationMagnitude < 0.02f) {
+    const float rotationChange = MaxDifference(m_rotationTransformer.GetAccumulatedRotation(), RE::NiMatrix3());
+    if (rotationChange < 0.005f) {
         spdlog::trace("RemoteGrabController: FinishLeftHandRotation - negligible changes, skipping undo entry");
         m_leftHandStartStates.clear();
         return;
@@ -1359,8 +1224,7 @@ void RemoteGrabController::FinishLeftHandRotation()
     // Reset state for next gesture
     m_leftHandStartStates.clear();
 
-    spdlog::info("RemoteGrabController: Finished left-hand gesture (rotation: x={:.3f}, y={:.3f}, z={:.3f})",
-        totalRotation.x, totalRotation.y, totalRotation.z);
+    spdlog::info("RemoteGrabController: Finished left-hand gesture");
 }
 
 void RemoteGrabController::RemoveLeftHandUndoEntries()

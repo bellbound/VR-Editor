@@ -7,6 +7,7 @@
 #include "../persistence/ChangedObjectRegistry.h"
 #include "../persistence/CreatedObjectTracker.h"
 #include "../persistence/FormKeyUtil.h"
+#include "../util/RotationMath.h"
 #include "../log.h"
 #include <RE/T/TESDataHandler.h>
 #include <RE/T/TESObjectREFR.h>
@@ -112,14 +113,11 @@ public:
                 spdlog::info("CopyHandler: Applied scale {:.2f} to copy {:08X}", originalScale, newRef->GetFormID());
             }
 
-            // Build transform for recording
+            // From the values given, not the 3D: that may not be loaded yet
             RE::NiTransform transform;
-            if (auto* node = newRef->Get3D()) {
-                transform = node->world;
-            } else {
-                transform.translate = position;
-                transform.scale = originalScale;
-            }
+            transform.translate = position;
+            transform.rotate = Util::RotationMath::EulerToMatrix(angle);
+            transform.scale = originalScale;
 
             // Register with ChangedObjectRegistry as a created object (for INI export)
             registry->RegisterCreatedObject(newRef.get(), baseObj->GetFormID(), transform, actionId);

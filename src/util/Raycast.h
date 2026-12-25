@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RE/Skyrim.h"
+#include <vector>
 
 // Layer mask for collision layer filtering (bitmask of COL_LAYER values)
 using CollisionLayerMask = uint64_t;
@@ -61,6 +62,10 @@ namespace Raycast {
     // Cast a ray with Havok filterInfo set to a specific source layer
     // sourceLayer: which layer the ray "acts as" for collision filtering (e.g., kLOS to bypass trees)
     RaycastResult CastRay(const RE::NiPoint3& origin, const RE::NiPoint3& direction, float maxDistance, RE::COL_LAYER sourceLayer);
+
+    // Cast a ray that passes through the given references (the objects being placed)
+    RaycastResult CastRayIgnoring(const RE::NiPoint3& origin, const RE::NiPoint3& direction, float maxDistance,
+        const std::vector<RE::TESObjectREFR*>& ignored);
 
     // Cast a ray that only hits layers matching the given mask
     // Uses iterative raycasting to skip non-matching layers

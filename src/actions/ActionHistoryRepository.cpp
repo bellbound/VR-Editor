@@ -76,6 +76,12 @@ namespace {
         return form && form->As<RE::Actor>() != nullptr;
     }
 
+    // Key of a reference in ChangedObjectRegistry; objects made in game have no plugin
+    std::string GetRegistryKey(RE::TESObjectREFR* ref) {
+        std::string formKey = Persistence::FormKeyUtil::BuildFormKey(ref);
+        return formKey.empty() ? fmt::format("0x{:08X}~DYNAMIC", ref->GetFormID()) : formKey;
+    }
+
     // Helper to register changed objects from an action with the ChangedObjectRegistry
     // Only TransformAction, MultiTransformAction, and DeleteAction modify object state
     // SelectionAction is skipped - it doesn't change the object itself
@@ -124,8 +130,8 @@ namespace {
                 // Skip actors — NPC moves are not persisted
                 if (!IsActor(act.formId)) {
                     if (auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(act.formId)) {
-                        std::string formKey = Persistence::FormKeyUtil::BuildFormKey(ref);
-                        if (!formKey.empty()) {
+                        std::string formKey = GetRegistryKey(ref);
+                        if (registry->Contains(formKey)) {
                             const auto& transform = useChangedTransform ? act.changedTransform : act.initialTransform;
                             registry->UpdateCurrentTransform(formKey, transform, GetLocationName(ref));
                         }
@@ -134,8 +140,8 @@ namespace {
             } else if constexpr (std::is_same_v<T, MultiTransformAction>) {
                 for (const auto& st : act.transforms) {
                     if (auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(st.formId)) {
-                        std::string formKey = Persistence::FormKeyUtil::BuildFormKey(ref);
-                        if (!formKey.empty()) {
+                        std::string formKey = GetRegistryKey(ref);
+                        if (registry->Contains(formKey)) {
                             const auto& transform = useChangedTransform ? st.changedTransform : st.initialTransform;
                             registry->UpdateCurrentTransform(formKey, transform, GetLocationName(ref));
                         }
@@ -216,8 +222,8 @@ Util::ActionId ActionHistoryRepository::AddTransform(RE::FormID formId,
             registry->RegisterIfNew(ref, initial, id);
 
             // Update current transform for BOS export
-            std::string formKey = Persistence::FormKeyUtil::BuildFormKey(ref);
-            if (!formKey.empty()) {
+            std::string formKey = GetRegistryKey(ref);
+            if (registry->Contains(formKey)) {
                 registry->UpdateCurrentTransform(formKey, changed, GetLocationName(ref));
             }
         }
@@ -248,8 +254,8 @@ Util::ActionId ActionHistoryRepository::AddMultiTransform(std::vector<SingleTran
             registry->RegisterIfNew(ref, st.initialTransform, id);
 
             // Update current transform for BOS export
-            std::string formKey = Persistence::FormKeyUtil::BuildFormKey(ref);
-            if (!formKey.empty()) {
+            std::string formKey = GetRegistryKey(ref);
+            if (registry->Contains(formKey)) {
                 registry->UpdateCurrentTransform(formKey, st.changedTransform, GetLocationName(ref));
             }
         }

@@ -1,5 +1,6 @@
 #include "BaseObjectSwapperExporter.h"
 #include "FormKeyUtil.h"
+#include "../util/RotationMath.h"
 #include "../log.h"
 #include "../config/ConfigStorage.h"
 #include "../config/ConfigOptions.h"
@@ -230,9 +231,7 @@ void BaseObjectSwapperExporter::PopulateEntryMetadata(BOSTransformEntry& entry)
 
 RE::NiPoint3 BaseObjectSwapperExporter::MatrixToEulerDegrees(const RE::NiMatrix3& matrix)
 {
-    // Use CommonLib's built-in conversion method
-    RE::NiPoint3 eulerRadians;
-    matrix.ToEulerAnglesXYZ(eulerRadians);
+    RE::NiPoint3 eulerRadians = Util::RotationMath::MatrixToEuler(matrix);
 
     // Convert radians to degrees
     constexpr float RAD_TO_DEG = 180.0f / 3.14159265358979323846f;

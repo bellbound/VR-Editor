@@ -5,6 +5,7 @@
 #include "../util/ActionLogger.h"
 #include "../util/NotificationManager.h"
 #include "../util/PositioningUtil.h"
+#include "../util/RotationMath.h"
 #include "../persistence/ChangedObjectRegistry.h"
 #include "../log.h"
 #include <RE/B/BSExtraData.h>
@@ -202,16 +203,21 @@ static void ApplyLightRadiusIfPresent(RE::FormID formId, const std::optional<flo
         return;
     }
 
+    // ExtraRadius is a delta from the base form's radius
+    auto* baseObj = ref->GetBaseObject();
+    auto* light = baseObj ? baseObj->As<RE::TESObjectLIGH>() : nullptr;
+    const float delta = *radius - (light ? static_cast<float>(light->data.radius) : 0.0f);
+
     auto* extraRadius = ref->extraList.GetByType<RE::ExtraRadius>();
     if (extraRadius) {
-        extraRadius->radius = *radius;
+        extraRadius->radius = delta;
     } else {
         auto* newExtra = RE::BSExtraData::Create<RE::ExtraRadius>();
-        newExtra->radius = *radius;
+        newExtra->radius = delta;
         ref->extraList.Add(newExtra);
     }
 
-    spdlog::trace("UndoRedoController: Set ExtraRadius={:.1f} on {:08X}", *radius, formId);
+    spdlog::trace("UndoRedoController: Set light radius={:.1f} on {:08X}", *radius, formId);
 }
 
 void UndoRedoController::PerformUndo()
@@ -451,8 +457,8 @@ void UndoRedoController::ApplyTransform(RE::FormID formId, const RE::NiTransform
         return;
     }
 
-    // Convert rotation matrix to Euler angles (LOSSY - may cause rotation snapping)
-    RE::NiPoint3 angles = PositioningUtil::MatrixToEulerAngles(transform.rotate);
+    // Convert rotation matrix to Euler angles
+    RE::NiPoint3 angles = Util::RotationMath::MatrixToEuler(transform.rotate);
 
     // Use native engine functions which properly sync both game data AND 3D node rotation
     // CommonLib's SetAngle only updates game data; the native function also syncs the 3D node

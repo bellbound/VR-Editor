@@ -2,6 +2,7 @@
 #include "../EditModeManager.h"
 #include "../HealthCheck.h"
 #include "../util/PositioningUtil.h"
+#include "../util/RotationMath.h"
 #include "../visuals/ObjectHighlighter.h"
 #include "../ui/SelectionMenu.h"
 #include "../ui/GalleryMenu.h"
@@ -110,7 +111,7 @@ void ResetCurrentCellEdits(RE::StaticFunctionTag*)
         ref->Enable(false);
 
         // Apply original transform
-        RE::NiPoint3 angles = PositioningUtil::MatrixToEulerAngles(data.saveData.originalTransform.rotate);
+        RE::NiPoint3 angles = Util::RotationMath::MatrixToEuler(data.saveData.originalTransform.rotate);
         PositioningUtil::SetPositionNative(ref, data.saveData.originalTransform.translate);
         PositioningUtil::SetAngleNative(ref, angles);
         ref->SetScale(data.saveData.originalTransform.scale);

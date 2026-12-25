@@ -1,5 +1,6 @@
 #pragma once
 
+#include "RemoteGrabTransformCalculator.h"
 #include "../IFrameUpdateListener.h"
 #include "../util/InputManager.h"
 #include "../util/PositioningUtil.h"
@@ -130,8 +131,12 @@ private:
     // Calculate target center position along the ray
     RE::NiPoint3 CalculateTargetPosition() const;
 
-    // Apply transform to a single object (position + optional rotation)
-    void ApplyTransformToObject(RE::TESObjectREFR* ref, const RE::NiTransform& transform);
+    // Placement of the group; snaps the angle when the rotation grid is on
+    GroupPlacement MakePlacement(const RE::NiPoint3& center, float angle) const;
+    std::vector<RE::TESObjectREFR*> GetGrabbedRefs() const;
+
+    // Where every object of m_objects ends up on release
+    std::vector<ComputedObjectTransform> ComputeFinalTransforms() const;
 
     // Update all objects based on current center position and rotation
     // deltaTime is used for snap-to-grid motion smoothing
@@ -154,7 +159,7 @@ private:
     void ApplyLightRadius(RE::TESObjectREFR* ref, float radius);
 
     // Record all object transforms to action history
-    void RecordActions();
+    void RecordActions(const std::vector<ComputedObjectTransform>& finalTransforms);
 
     // Left-hand gesture mode helpers (rotation + translation)
     void StartLeftHandRotation();    // Called when left trigger pressed
@@ -163,7 +168,7 @@ private:
     void RemoveLeftHandUndoEntries(); // Called on exit to clean up temp undo actions
 
     // Finalize object positions (restore collision, sync Havok)
-    void FinalizePositions();
+    void FinalizePositions(const std::vector<ComputedObjectTransform>& finalTransforms);
 
     // Disable collisions on all grabbed objects at the start of remote grab
     // Exception: If the player is standing on an object, its collision is kept enabled
@@ -211,7 +216,7 @@ private:
     bool m_leftTriggerHeld = false;           // True while left trigger is pressed
     float m_leftTriggerValue = 0.0f;          // Current trigger axis value
 
-    // Hand rotation transformer - handles smoothed, inverted rotation from left hand
+    // Hand rotation transformer - turns the object with the left hand
     HandRotationTransformer m_rotationTransformer;
 
     // Per-object state captured when a left-hand gesture starts

@@ -1,5 +1,6 @@
 #include "AddedObjectsExporter.h"
 #include "FormKeyUtil.h"
+#include "../util/RotationMath.h"
 #include "../log.h"
 #include "../config/ConfigStorage.h"
 #include "../config/ConfigOptions.h"
@@ -194,8 +195,7 @@ AddedObjectEntry AddedObjectsExporter::TransformToEntry(const RE::NiTransform& t
     entry.position = transform.translate;
 
     // Get rotation from stored transform matrix (convert to euler degrees)
-    RE::NiPoint3 eulerRad;
-    transform.rotate.ToEulerAnglesXYZ(eulerRad);
+    RE::NiPoint3 eulerRad = Util::RotationMath::MatrixToEuler(transform.rotate);
     entry.rotation = RE::NiPoint3(
         eulerRad.x * RAD_TO_DEG,
         eulerRad.y * RAD_TO_DEG,

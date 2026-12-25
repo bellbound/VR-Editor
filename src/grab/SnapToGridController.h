@@ -5,15 +5,12 @@
 
 namespace Grab {
 
-// Grid override configuration - aligns grid to specific reference points
-// When active, the grid is offset and scaled so that:
-// - One grid point aligns exactly with position A
-// - Another grid point aligns exactly with position B
-// - Rotation steps are offset to align with position A's Z rotation
+// Grid aligned to two objects: A is the origin, one axis runs through B, and both lie on grid points
 struct GridOverride {
-    RE::NiPoint3 offset{0, 0, 0};   // Grid origin offset
-    float scale = 1.0f;              // Grid scale multiplier (applied to default grid size)
-    float rotationOffset = 0.0f;     // Rotation offset in radians
+    RE::NiPoint3 offset{0, 0, 0};   // Grid origin
+    RE::NiPoint3 scale{1, 1, 1};    // Cell size per grid axis, as a multiple of the configured size
+    float direction = 0.0f;         // Counter-clockwise turn of the grid around world Z, radians
+    float rotationOffset = 0.0f;    // Rotation steps start at A's yaw, radians
     bool active = false;
 };
 
@@ -22,8 +19,7 @@ struct GridOverride {
 //
 // Design Notes:
 // - Position snapping uses a world-aligned grid (snaps to multiples of gridSize)
-// - Rotation snapping happens per-object in RemoteGrabTransformCalculator
-//   to align each object's final world rotation to cardinal angles
+// - Rotation snapping aligns the first grabbed object's yaw; the group turns with it
 // - Motion smoothing interpolates between grid cells to avoid jarring jumps
 // - Grid Override: Can align grid to two reference positions (selection-based alignment)
 class SnapToGridController
@@ -46,9 +42,8 @@ public:
     float GetPositionGridSize() const;
     float GetRotationGridDegrees() const;
 
-    // Get effective values (accounting for grid override)
-    float GetEffectivePositionGridSize() const;
-    float GetEffectiveRotationOffset() const;
+    // Snap a reference yaw (radians) to the rotation steps, or to those of the override
+    float SnapYaw(float yaw) const;
 
     // Grid Override - align grid to two reference positions
     // When override is active, the grid is offset and scaled to match selection positions
@@ -58,8 +53,6 @@ public:
     void ClearGridOverride();
 
     // Compute a grid override that aligns grid points to two positions
-    // The grid scale is adjusted to be as close to default as possible
-    // while ensuring both positions lie on grid points
     // Parameters:
     //   posA: First reference position (grid will pass through this point)
     //   posB: Second reference position (grid will also pass through this point)
@@ -100,12 +93,9 @@ public:
     // Handles grid override if active.
     RE::NiPoint3 SnapToFinal(const RE::NiPoint3& rawPosition) const;
 
-    // Static helpers (can be called without instance)
-    // These are useful for one-off snapping calculations
-    static RE::NiPoint3 SnapPositionToGrid(const RE::NiPoint3& pos, float gridSize);
-    static float SnapAngleToGrid(float angleRad, float gridDegrees);
-
 private:
+    RE::NiPoint3 SnapPosition(const RE::NiPoint3& pos) const;
+
     bool m_enabled = false;
     float m_positionGridSize = kDefaultPositionGridSize;
     float m_rotationGridDegrees = kDefaultRotationGridDegrees;

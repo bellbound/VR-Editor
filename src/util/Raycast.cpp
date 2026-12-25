@@ -1,4 +1,5 @@
 #include "Raycast.h"
+#include <algorithm>
 #include <cmath>
 
 namespace Raycast {
@@ -75,6 +76,27 @@ RaycastResult CastRay(const RE::NiPoint3& origin, const RE::NiPoint3& direction,
     }
 
     return result;
+}
+
+RaycastResult CastRayIgnoring(const RE::NiPoint3& origin, const RE::NiPoint3& direction, float maxDistance,
+    const std::vector<RE::TESObjectREFR*>& ignored) {
+    constexpr int kMaxIgnoredHits = 16;
+    constexpr float kStep = 0.1f;
+
+    float travelled = 0.0f;
+    for (int i = 0; i < kMaxIgnoredHits && travelled < maxDistance; ++i) {
+        RaycastResult result = CastRay(origin + direction * travelled, direction, maxDistance - travelled);
+        if (!result.hit) {
+            break;
+        }
+        if (!result.hitRef || std::find(ignored.begin(), ignored.end(), result.hitRef) == ignored.end()) {
+            result.origin = origin;
+            result.distance += travelled;
+            return result;
+        }
+        travelled += result.distance + kStep;
+    }
+    return MakeEmptyResult(origin, direction, maxDistance);
 }
 
 RaycastResult CastRayFiltered(const RE::NiPoint3& origin, const RE::NiPoint3& direction, float maxDistance, CollisionLayerMask layerMask) {

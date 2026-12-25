@@ -547,8 +547,8 @@ private:
 
                     // Refresh tool row to update button icon
                     PopulateToolRow();
-                    spdlog::info("SelectionMenu: Grid aligned to selection (scale={:.2f}, rotOffset={:.2f})",
-                        override.scale, override.rotationOffset);
+                    spdlog::info("SelectionMenu: Grid aligned to selection (scale={:.2f}, direction={:.2f}, rotOffset={:.2f})",
+                        override.scale.x, override.direction, override.rotationOffset);
                 } else {
                     // Wrong selection count - do nothing (button should be disabled visually)
                     spdlog::info("SelectionMenu: Grid align requires exactly 2 selections, got {}", selections.size());

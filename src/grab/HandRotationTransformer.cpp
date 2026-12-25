@@ -31,9 +31,8 @@ void HandRotationTransformer::Update(float deltaTime)
     RE::NiMatrix3 startInverse = InvertRotation(m_startHandRotation);
     RE::NiMatrix3 handDelta = MultiplyRotations(currentHandRotation, startInverse);
 
-    // INVERT the rotation: we want the object to rotate opposite to hand movement
-    // This makes the control feel more intuitive (like steering a wheel)
-    m_rawRotationDelta = InvertRotation(handDelta);
+    // Object turns with the hand
+    m_rawRotationDelta = handDelta;
 
     // Apply rotation directly without smoothing (smoothing disabled)
     m_smoothedRotation = m_rawRotationDelta;
@@ -55,16 +54,6 @@ void HandRotationTransformer::Finish()
     m_isActive = false;
 
     spdlog::trace("HandRotationTransformer: Finished, rotation baked into accumulated");
-}
-
-RE::NiPoint3 HandRotationTransformer::GetEulerDelta() const
-{
-    return PositioningUtil::MatrixToEulerAngles(m_smoothedRotation);
-}
-
-RE::NiPoint3 HandRotationTransformer::GetAccumulatedEulerDelta() const
-{
-    return PositioningUtil::MatrixToEulerAngles(m_accumulatedRotation);
 }
 
 void HandRotationTransformer::Reset()

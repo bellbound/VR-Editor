@@ -5,7 +5,7 @@
 #include "../selection/SelectionState.h"
 #include "../visuals/ObjectHighlighter.h"
 #include "../util/Raycast.h"
-#include "../util/PositioningUtil.h"
+#include "../util/RotationMath.h"
 #include "../util/VRNodes.h"
 #include "../log.h"
 #include <vector>
@@ -44,7 +44,11 @@ public:
 
         // Cast ray from hand in forward direction
         constexpr float kMaxRayDistance = 1000.0f;
-        RaycastResult result = Raycast::CastRay(handPos, handForward, kMaxRayDistance);
+        std::vector<RE::TESObjectREFR*> selectedRefs;
+        for (const auto& info : selection) {
+            selectedRefs.push_back(info.ref);
+        }
+        RaycastResult result = Raycast::CastRayIgnoring(handPos, handForward, kMaxRayDistance, selectedRefs);
 
         // If ray doesn't hit within max distance, don't snap - use default positioning
         if (!result.hit) {
@@ -58,6 +62,9 @@ public:
         std::vector<SingleTransform> transforms;
         transforms.reserve(selection.size());
 
+        using namespace Util::RotationMath;
+        const RE::NiPoint3 surfaceNormal = NormalizeVector(result.hitNormal);
+
         // Calculate selection center (for multi-object snapping)
         RE::NiPoint3 selectionCenter = CalculateSelectionCenter(selection);
 
@@ -68,29 +75,12 @@ public:
             RE::NiPoint3 initialEuler = info.ref->GetAngle();  // Capture from game data
             RE::NiPoint3 objectPos = initialTransform.translate;
 
-            // Calculate this object's offset from the selection center
-            RE::NiPoint3 offsetFromCenter = {
-                objectPos.x - selectionCenter.x,
-                objectPos.y - selectionCenter.y,
-                objectPos.z - selectionCenter.z
-            };
+            // Tilt the group's layout with the surface, then stand each object on it with its own yaw
+            RE::NiPoint3 offset = Rotate(EulerToMatrix(SurfaceNormalToEuler(surfaceNormal, 0.0f)), objectPos - selectionCenter);
+            RE::NiPoint3 changedEuler = SurfaceNormalToEuler(surfaceNormal, initialEuler.z);
 
-            // Create new transform at hit point + offset (to maintain relative positions)
             RE::NiTransform newTransform = initialTransform;
-            newTransform.translate = {
-                result.hitPoint.x + offsetFromCenter.x,
-                result.hitPoint.y + offsetFromCenter.y,
-                result.hitPoint.z + offsetFromCenter.z
-            };
-
-            // LOSSLESS EULER PATH: Compute Euler angles directly from surface normal
-            // - Pitch and roll come from the surface normal (how tilted the surface is)
-            // - Yaw is PRESERVED from the object's original rotation (no Matrix→Euler conversion!)
-            // This eliminates the conversion loss that caused rotation snapping/flipping.
-            RE::NiPoint3 surfaceNormal = NormalizeVector(result.hitNormal);
-            RE::NiPoint3 changedEuler = PositioningUtil::SurfaceNormalToEuler(surfaceNormal, initialEuler.z);
-
-            // Build rotation matrix from Euler angles for the transform
+            newTransform.translate = result.hitPoint + offset;
             newTransform.rotate = EulerToMatrix(changedEuler);
 
             // Apply the transform
@@ -212,33 +202,6 @@ private:
             return {v.x / len, v.y / len, v.z / len};
         }
         return {0.0f, 0.0f, 1.0f};  // Default to world up
-    }
-
-    // Build rotation matrix from Euler angles (Skyrim's ZYX order)
-    RE::NiMatrix3 EulerToMatrix(const RE::NiPoint3& angles)
-    {
-        float cx = std::cos(angles.x);
-        float sx = std::sin(angles.x);
-        float cy = std::cos(angles.y);
-        float sy = std::sin(angles.y);
-        float cz = std::cos(angles.z);
-        float sz = std::sin(angles.z);
-
-        RE::NiMatrix3 result;
-        // ZYX rotation order: first Z (yaw), then Y (roll), then X (pitch)
-        result.entry[0][0] = cy * cz;
-        result.entry[0][1] = -cy * sz;
-        result.entry[0][2] = sy;
-
-        result.entry[1][0] = sx * sy * cz + cx * sz;
-        result.entry[1][1] = -sx * sy * sz + cx * cz;
-        result.entry[1][2] = -sx * cy;
-
-        result.entry[2][0] = -cx * sy * cz + sx * sz;
-        result.entry[2][1] = cx * sy * sz + sx * cz;
-        result.entry[2][2] = cx * cy;
-
-        return result;
     }
 
     // Apply transform to object using the pre-computed Euler angles (lossless)
