@@ -1,5 +1,6 @@
 #include "AddedObjectsParser.h"
 #include "FormKeyUtil.h"
+#include "../util/FindFiles.h"
 #include "../log.h"
 #include <RE/T/TESDataHandler.h>
 #include <RE/T/TESForm.h>
@@ -253,24 +254,7 @@ std::string AddedObjectsParser::ExtractCellFormKeyFromHeader(const std::filesyst
 
 std::vector<std::filesystem::path> AddedObjectsParser::FindAllAddedObjectsIniFiles() const
 {
-    std::vector<std::filesystem::path> files;
-    auto vrEditorPath = GetVREditorFolderPath();
-
-    if (!std::filesystem::exists(vrEditorPath)) {
-        return files;
-    }
-
-    for (const auto& entry : std::filesystem::directory_iterator(vrEditorPath)) {
-        if (entry.is_regular_file()) {
-            auto filename = entry.path().filename().string();
-            // Check for VREditor_*_AddedObjects.ini pattern
-            if (filename.starts_with("VREditor_") && filename.ends_with("_AddedObjects.ini")) {
-                files.push_back(entry.path());
-            }
-        }
-    }
-
-    return files;
+    return Util::FindFiles(GetVREditorFolderPath(), L"VREditor_", L"_AddedObjects.ini");
 }
 
 bool AddedObjectsParser::WriteIniFile(const std::filesystem::path& filePath,

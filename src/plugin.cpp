@@ -166,7 +166,7 @@ void InitializeInputSystems()
 	spdlog::info("Input systems initialized");
 }
 
-void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
+void HandleMessage(SKSE::MessagingInterface::Message* a_msg)
 {
 	switch (a_msg->type) {
 	case SKSE::MessagingInterface::kPostLoad:
@@ -296,6 +296,18 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 		}
 
 		break;
+	}
+}
+
+// SKSE hands messages from plugin to plugin: an exception that leaves here stops them for all plugins after us
+void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
+{
+	try {
+		HandleMessage(a_msg);
+	} catch (const std::exception& e) {
+		spdlog::error("Message {} failed: {}", a_msg->type, e.what());
+	} catch (...) {
+		spdlog::error("Message {} failed", a_msg->type);
 	}
 }
 

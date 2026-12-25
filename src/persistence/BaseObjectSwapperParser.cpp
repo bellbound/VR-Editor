@@ -1,4 +1,5 @@
 #include "BaseObjectSwapperParser.h"
+#include "../util/FindFiles.h"
 #include "../log.h"
 #include <fstream>
 #include <sstream>
@@ -331,24 +332,9 @@ bool BaseObjectSwapperParser::ContainsReference(const std::filesystem::path& fil
 
 std::vector<std::filesystem::path> BaseObjectSwapperParser::FindAllVREditorIniFiles() const
 {
-    std::vector<std::filesystem::path> files;
     auto dataPath = GetDataFolderPath();
 
-    if (!std::filesystem::exists(dataPath)) {
-        return files;
-    }
-
-    for (const auto& entry : std::filesystem::directory_iterator(dataPath)) {
-        if (entry.is_regular_file()) {
-            auto filename = entry.path().filename().string();
-            // Check for VREditor_*_SWAP.ini pattern
-            if (filename.starts_with("VREditor_") && filename.ends_with("_SWAP.ini")) {
-                files.push_back(entry.path());
-            }
-        }
-    }
-
-    return files;
+    return Util::FindFiles(dataPath, L"VREditor_", L"_SWAP.ini");
 }
 
 bool BaseObjectSwapperParser::WriteIniFile(const std::filesystem::path& filePath,
@@ -814,51 +800,36 @@ void BaseObjectSwapperParser::ApplyPendingLatestFiles() const
     // Latest files are stored in Data/ folder alongside swap files
     auto dataPath = GetDataFolderPath();
 
-    if (!std::filesystem::exists(dataPath)) {
-        spdlog::trace("BaseObjectSwapperParser: Data folder doesn't exist, no latest files to apply");
-        return;
-    }
-
     spdlog::info("BaseObjectSwapperParser: Checking for pending latest files in Data folder...");
 
     int appliedCount = 0;
 
-    for (const auto& entry : std::filesystem::directory_iterator(dataPath)) {
-        if (!entry.is_regular_file()) {
-            continue;
-        }
+    for (const auto& latestPath : Util::FindFiles(dataPath, L"VREditor_", L"_SWAP_latest.ini")) {
+        auto swapPath = GetSwapFilePath(latestPath);
 
-        auto filename = entry.path().filename().string();
+        spdlog::info("BaseObjectSwapperParser: Found latest file {}, applying to {}",
+            latestPath.filename().string(), swapPath.filename().string());
 
-        // Look for VREditor_*_SWAP_latest.ini files
-        if (filename.starts_with("VREditor_") && filename.ends_with("_SWAP_latest.ini")) {
-            auto latestPath = entry.path();
-            auto swapPath = GetSwapFilePath(latestPath);
+        // Copy latest file contents to swap file
+        // We do a full copy (not rename) so we keep the latest file as a backup
+        // until the next successful write
+        std::error_code ec;
+        std::filesystem::copy_file(latestPath, swapPath,
+            std::filesystem::copy_options::overwrite_existing, ec);
 
-            spdlog::info("BaseObjectSwapperParser: Found latest file {}, applying to {}",
+        if (ec) {
+            spdlog::error("BaseObjectSwapperParser: Failed to copy {} to {}: {}",
+                latestPath.filename().string(), swapPath.filename().string(), ec.message());
+        } else {
+            appliedCount++;
+            spdlog::info("BaseObjectSwapperParser: Successfully applied {} to {}",
                 latestPath.filename().string(), swapPath.filename().string());
 
-            // Copy latest file contents to swap file
-            // We do a full copy (not rename) so we keep the latest file as a backup
-            // until the next successful write
-            std::error_code ec;
-            std::filesystem::copy_file(latestPath, swapPath,
-                std::filesystem::copy_options::overwrite_existing, ec);
-
+            // Delete the latest file after successful copy
+            std::filesystem::remove(latestPath, ec);
             if (ec) {
-                spdlog::error("BaseObjectSwapperParser: Failed to copy {} to {}: {}",
-                    latestPath.filename().string(), swapPath.filename().string(), ec.message());
-            } else {
-                appliedCount++;
-                spdlog::info("BaseObjectSwapperParser: Successfully applied {} to {}",
-                    latestPath.filename().string(), swapPath.filename().string());
-
-                // Delete the latest file after successful copy
-                std::filesystem::remove(latestPath, ec);
-                if (ec) {
-                    spdlog::warn("BaseObjectSwapperParser: Failed to delete latest file {}: {}",
-                        latestPath.filename().string(), ec.message());
-                }
+                spdlog::warn("BaseObjectSwapperParser: Failed to delete latest file {}: {}",
+                    latestPath.filename().string(), ec.message());
             }
         }
     }

@@ -12,6 +12,7 @@ set(headers ${headers}
     src/EditModeStateManager.h
     src/TutorialManager.h
     src/util/InputManager.h
+    src/util/FindFiles.h
     src/util/MessageBoxUtil.h
     src/util/MenuChecker.h
     src/util/NotificationManager.h
