@@ -101,6 +101,7 @@ namespace {
             } else if constexpr (std::is_same_v<T, MultiTransformAction>) {
                 // Multi-transform - register each object
                 for (const auto& st : act.transforms) {
+                    if (IsActor(st.formId)) continue;
                     if (auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(st.formId)) {
                         registry->RegisterIfNew(ref, st.initialTransform, actionId);
                     }
@@ -139,6 +140,7 @@ namespace {
                 }
             } else if constexpr (std::is_same_v<T, MultiTransformAction>) {
                 for (const auto& st : act.transforms) {
+                    if (IsActor(st.formId)) continue;
                     if (auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(st.formId)) {
                         std::string formKey = GetRegistryKey(ref);
                         if (registry->Contains(formKey)) {
@@ -250,6 +252,7 @@ Util::ActionId ActionHistoryRepository::AddMultiTransform(std::vector<SingleTran
     // Register each transformed object with persistence and update current transforms
     auto* registry = Persistence::ChangedObjectRegistry::GetSingleton();
     for (const auto& st : action.transforms) {
+        if (IsActor(st.formId)) continue;
         if (auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(st.formId)) {
             registry->RegisterIfNew(ref, st.initialTransform, id);
 

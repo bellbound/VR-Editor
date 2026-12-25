@@ -343,6 +343,7 @@ void RemoteGrabController::OnEnter()
 
         RemoteGrabObject obj;
         obj.ref = sel.ref;
+        obj.keepAlive = sel.keepAlive;
         obj.formId = sel.formId;
         obj.initialTransform = sel.ref->Get3D()->world;
         // Capture original Euler angles directly from game data (NOT converted from matrix)
@@ -493,7 +494,23 @@ void RemoteGrabController::OnExit()
                 RE::NiPoint3 zeroAngles{0.0f, 0.0f, 0.0f};
 
                 auto* history = Actions::ActionHistoryRepository::GetSingleton();
-                history->AddTransform(npcResult->formId, initial, changed, zeroAngles, zeroAngles);
+                if (npcResult->companions.empty()) {
+                    history->AddTransform(npcResult->formId, initial, changed, zeroAngles, zeroAngles);
+                } else {
+                    std::vector<Actions::SingleTransform> transforms;
+                    transforms.push_back({npcResult->formId, initial, changed, zeroAngles, zeroAngles});
+                    const RE::NiPoint3 delta = npcResult->finalPosition - npcResult->initialPosition;
+                    for (const auto& ref : npcResult->companions) {
+                        RE::NiTransform after;
+                        after.translate = ref->GetPosition();
+                        after.rotate = Util::RotationMath::EulerToMatrix(ref->GetAngle());
+                        after.scale = ref->GetScale();
+                        RE::NiTransform before = after;
+                        before.translate = after.translate - delta;
+                        transforms.push_back({ref->GetFormID(), before, after, ref->GetAngle(), ref->GetAngle()});
+                    }
+                    history->AddMultiTransform(std::move(transforms));
+                }
                 spdlog::info("RemoteGrabController: Recorded NPC transform action for {:08X}", npcResult->formId);
             }
         }

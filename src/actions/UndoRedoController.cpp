@@ -1,6 +1,7 @@
 #include "UndoRedoController.h"
 #include "ActionHistoryRepository.h"
 #include "../FrameCallbackDispatcher.h"
+#include "../grab/RemoteNPCPlacementManager.h"
 #include "../selection/SelectionState.h"
 #include "../util/ActionLogger.h"
 #include "../util/NotificationManager.h"
@@ -504,7 +505,7 @@ void UndoRedoController::ApplyTransformWithEuler(RE::FormID formId, const RE::Ni
     // NPC-aware path: Actors use SetPosition which updates the character controller.
     // No Disable/Enable cycle — that would reset AI state and break quest scripts.
     if (auto* actor = ref->As<RE::Actor>()) {
-        actor->SetPosition(transform.translate, true);
+        Grab::RemoteNPCPlacementManager::SetNPCPosition(actor, transform.translate);
         spdlog::trace("UndoRedoController: Applied NPC position to {:08X}", formId);
         return;
     }

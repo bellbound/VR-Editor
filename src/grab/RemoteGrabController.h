@@ -23,6 +23,7 @@ namespace Grab {
 // Information about a selected object being remotely manipulated
 struct RemoteGrabObject {
     RE::TESObjectREFR* ref = nullptr;
+    RE::NiPointer<RE::TESObjectREFR> keepAlive;
     RE::FormID formId = 0;
     RE::NiTransform initialTransform;  // Transform when entering remote mode (for undo)
     RE::NiPoint3 offsetFromCenter;     // Offset from the group center point
