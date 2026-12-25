@@ -162,6 +162,7 @@ bool DeferredCollisionUpdateManager::RegisterForDeferredUpdate(RE::TESObjectREFR
     bool wasEmpty = m_pendingObjects.empty();
     PendingObject pending;
     pending.ref = ref;
+    pending.keepAlive.reset(ref);
     pending.formId = ref->GetFormID();
     pending.finalTransform = finalTransform;
     pending.state = PendingState::WaitingForPlayerToLeave;

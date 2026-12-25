@@ -1,5 +1,6 @@
 #include "MenuChecker.h"
 #include "../log.h"
+#include <mutex>
 
 // Menu checking utility adapted from activeragdoll
 // Thanks to Shizof for this method of checking what menus are open
@@ -42,6 +43,7 @@ namespace MenuChecker
 
     // Currently open menus
     static std::unordered_set<std::string> openMenus;
+    static std::mutex openMenusMutex;  // Read from the controller callback's thread
 
     MenuEventHandler* MenuEventHandler::GetSingleton()
     {
@@ -59,6 +61,7 @@ namespace MenuChecker
 
         std::string menuName = a_event->menuName.c_str();
 
+        std::scoped_lock lock(openMenusMutex);
         if (a_event->opening) {
             openMenus.insert(menuName);
         } else {
@@ -80,9 +83,11 @@ namespace MenuChecker
 
     bool IsGameStopped()
     {
+        auto* ui = RE::UI::GetSingleton();
+        std::scoped_lock lock(openMenusMutex);
         for (const auto& menu : openMenus) {
-            if (gameStoppingMenus.contains(menu)) {
-                
+            // Ask the game too: a missed close event would block all input for the session
+            if (gameStoppingMenus.contains(menu) && (!ui || ui->IsMenuOpen(menu))) {
                 return true;
             }
         }
@@ -91,6 +96,7 @@ namespace MenuChecker
 
     bool IsMenuOpen(const std::string& menuName)
     {
+        std::scoped_lock lock(openMenusMutex);
         return openMenus.contains(menuName);
     }
 }

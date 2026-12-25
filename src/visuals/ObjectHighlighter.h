@@ -13,7 +13,7 @@ enum class HighlightType {
 
 // Tracks an active effect on a reference
 struct ActiveEffect {
-    RE::TESObjectREFR* ref;
+    RE::FormID formId;
     RE::ShaderReferenceEffect* effect;
     HighlightType type;
 };

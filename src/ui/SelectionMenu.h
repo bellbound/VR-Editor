@@ -474,10 +474,6 @@ private:
         // === Tool Row Actions ===
         if (id == "tool_close") {
             spdlog::info("SelectionMenu: Close tool selected - exiting edit mode");
-            ObjectHighlighter::UnhighlightAll();
-            OnEditModeExit();
-            GalleryMenu::GetSingleton()->OnEditModeExit();
-            ObjectHandleVisualizer::GetSingleton()->OnEditModeExit();
             EditModeManager::GetSingleton()->Exit();
             return;
         }

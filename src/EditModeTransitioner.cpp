@@ -151,18 +151,6 @@ bool EditModeTransitioner::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
             if (editModeManager->IsInEditMode()) {
                 spdlog::info("EditModeTransitioner: Exiting edit mode");
 
-                // Unhighlight all objects when exiting edit mode
-                ObjectHighlighter::UnhighlightAll();
-
-                // Close the selection menu (this also handles the exit)
-                SelectionMenu::GetSingleton()->OnEditModeExit();
-
-                // Close the gallery menu if open
-                GalleryMenu::GetSingleton()->OnEditModeExit();
-
-                // Hide light visualization icons
-                ObjectHandleVisualizer::GetSingleton()->OnEditModeExit();
-
                 editModeManager->Exit();
             } else {
                 // Block edit mode entry if 3DUI dependency is incompatible
@@ -183,12 +171,6 @@ bool EditModeTransitioner::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
                 spdlog::info("EditModeTransitioner: Entering edit mode via grab-grab");
 
                 editModeManager->Enter();
-
-                // Open the selection menu
-                SelectionMenu::GetSingleton()->OnEditModeEnter();
-
-                // Restore light visualization if enabled
-                ObjectHandleVisualizer::GetSingleton()->OnEditModeEnter();
 
                 // Show tutorial on first use (this handles showing intro message
                 // and all subsequent tutorial flow via message boxes)

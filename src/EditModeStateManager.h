@@ -102,7 +102,7 @@ private:
     bool m_triggerPressedThisFrame = false;
     bool m_triggerReleasedThisFrame = false;
     bool m_enteredRemotePlacementFromHold = false;  // True if we entered RemotePlacement via trigger hold
-    RE::TESObjectREFR* m_triggerPressHoverTarget = nullptr;  // Object hovered when trigger was pressed
+    RE::NiPointer<RE::TESObjectREFR> m_triggerPressHoverTarget;  // Object hovered when trigger was pressed
     RE::FormID m_triggerPressHoverFormId = 0;  // FormID for validation
     RE::NiPoint3 m_triggerPressHitPoint{0, 0, 0};  // Ray hit point when trigger was pressed (for grab offset)
 

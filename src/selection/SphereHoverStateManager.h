@@ -62,7 +62,7 @@ private:
     void RemoveHoverHighlight(RE::TESObjectREFR* ref);
 
     // Currently hovered objects
-    std::vector<RE::TESObjectREFR*> m_hoveredRefs;
+    std::vector<RE::TESObjectREFR*> m_hoveredRefs;  // Only valid in the frame they were set
 
     // Fast lookup set for diffing (stores FormIDs for stability)
     std::unordered_set<RE::FormID> m_hoveredFormIds;

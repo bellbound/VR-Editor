@@ -43,7 +43,7 @@ public:
     void Update(float deltaTime);
 
     // Get the confirmed hovered object (only valid after debounce completes)
-    RE::TESObjectREFR* GetHoveredObject() const { return m_hoveredRef; }
+    RE::TESObjectREFR* GetHoveredObject() const { return m_hoveredRef.get(); }
 
     // Check if we have a confirmed hovered object
     bool HasHoveredObject() const { return m_hoveredRef != nullptr; }
@@ -71,10 +71,10 @@ private:
     void RemoveHoverHighlight(RE::TESObjectREFR* ref);
 
     // Confirmed hover (after debounce)
-    RE::TESObjectREFR* m_hoveredRef = nullptr;
+    RE::NiPointer<RE::TESObjectREFR> m_hoveredRef;
 
     // Pending hover (before debounce completes)
-    RE::TESObjectREFR* m_pendingRef = nullptr;
+    RE::NiPointer<RE::TESObjectREFR> m_pendingRef;
     float m_pendingTime = 0.0f;
 };
 

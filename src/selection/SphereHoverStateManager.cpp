@@ -82,16 +82,11 @@ bool SphereHoverStateManager::IsHovered(RE::FormID formId) const
 
 void SphereHoverStateManager::Clear()
 {
-    // Remove highlights from all hovered objects
-    for (auto* ref : m_hoveredRefs) {
-        if (ref) {
-            RemoveHoverHighlight(ref);
-        }
-    }
-
-    // Also unhighlight by FormID in case references became invalid
+    // By FormID: the objects may be unloaded by now
     for (RE::FormID formId : m_hoveredFormIds) {
-        ObjectHighlighter::UnhighlightByFormId(formId);
+        if (!SelectionState::GetSingleton()->IsSelected(formId)) {
+            ObjectHighlighter::UnhighlightByFormId(formId);
+        }
     }
 
     m_hoveredRefs.clear();

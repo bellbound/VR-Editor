@@ -1,4 +1,5 @@
 #include "EditModeStateManager.h"
+#include "EditModeManager.h"
 #include "grab/RemoteGrabController.h"
 #include "grab/RemoteSelectionController.h"
 #include "grab/SphereSelectionController.h"
@@ -134,12 +135,12 @@ bool EditModeStateManager::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
                             // Multi-select mode (A held): toggle add/remove
                             spdlog::info("EditModeStateManager: Quick click - multi-select toggle {:08X}",
                                 m_triggerPressHoverFormId);
-                            selectionState->ToggleSelection(m_triggerPressHoverTarget);
+                            selectionState->ToggleSelection(m_triggerPressHoverTarget.get());
                         } else {
                             // Single-select mode (default): replace selection
                             spdlog::info("EditModeStateManager: Quick click - single-select {:08X}",
                                 m_triggerPressHoverFormId);
-                            selectionState->SetSingleSelection(m_triggerPressHoverTarget);
+                            selectionState->SetSingleSelection(m_triggerPressHoverTarget.get());
                         }
                     } else {
                         spdlog::trace("EditModeStateManager: Quick click but no valid hover target");
@@ -219,7 +220,7 @@ bool EditModeStateManager::OnTriggerPressed(bool isLeft, bool isReleased, vr::EV
                 // Record the currently hovered object - we'll use it on release or hold threshold
                 if (auto* hoverManager = Selection::HoverStateManager::GetSingleton();
                     hoverManager->HasHoveredObject()) {
-                    m_triggerPressHoverTarget = hoverManager->GetHoveredObject();
+                    m_triggerPressHoverTarget.reset(hoverManager->GetHoveredObject());
                     m_triggerPressHoverFormId = m_triggerPressHoverTarget->GetFormID();
                 } else {
                     m_triggerPressHoverTarget = nullptr;
@@ -310,6 +311,11 @@ bool EditModeStateManager::OnJoystickClicked(bool isLeft, bool isReleased, vr::E
 
 void EditModeStateManager::OnFrameUpdate(float deltaTime)
 {
+    EditModeManager::GetSingleton()->ExitIfPlayerLeft();
+    if (!EditModeManager::GetSingleton()->IsInEditMode()) {
+        return;
+    }
+
     // Update trigger hold time
     if (m_triggerHeld) {
         m_triggerHoldTime += deltaTime;
@@ -336,7 +342,7 @@ void EditModeStateManager::OnFrameUpdate(float deltaTime)
                     // Check if the hovered object is already part of the current selection
                     // If so, move all selected objects together (multi-selection movement)
                     // If not, single-select the hovered object and move it
-                    if (selectionState->IsSelected(m_triggerPressHoverTarget)) {
+                    if (selectionState->IsSelected(m_triggerPressHoverTarget.get())) {
                         // Hovered object is already selected - move entire selection
                         spdlog::info("EditModeStateManager: Hold threshold reached on selected object {:08X} - moving {} selected objects",
                             m_triggerPressHoverFormId, selectionState->GetSelectionCount());
@@ -345,7 +351,7 @@ void EditModeStateManager::OnFrameUpdate(float deltaTime)
                         // Hovered object is not selected - single-select it
                         spdlog::info("EditModeStateManager: Hold threshold reached - single-select {:08X} and enter RemotePlacement",
                             m_triggerPressHoverFormId);
-                        selectionState->SetSingleSelection(m_triggerPressHoverTarget);
+                        selectionState->SetSingleSelection(m_triggerPressHoverTarget.get());
                     }
 
                     // Enter remote placement mode

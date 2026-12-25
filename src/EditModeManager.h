@@ -14,8 +14,11 @@ public:
     // Enter edit mode - disables HIGGS grip/trigger and SkyrimNet VR input
     void Enter();
 
-    // Exit edit mode - restores HIGGS grip/trigger and SkyrimNet settings
+    // Exit edit mode - closes its menus, clears the selection, restores HIGGS and SkyrimNet settings
     void Exit();
+
+    // Leaves edit mode once the player goes through a door; walking between exterior cells keeps it
+    void ExitIfPlayerLeft();
 
     // Check if currently in edit mode
     bool IsInEditMode() const { return m_isInEditMode; }
@@ -27,6 +30,9 @@ private:
     ~EditModeManager() = default;
     EditModeManager(const EditModeManager&) = delete;
     EditModeManager& operator=(const EditModeManager&) = delete;
+
+    // Close the edit mode menus and icons
+    void HideUI();
 
     // Disable HIGGS grip and trigger
     void DisableHiggs();
@@ -41,6 +47,7 @@ private:
     void RestoreSkyrimNetHotkeys();
 
     bool m_initialized = false;
+    RE::FormID m_enteredIn = 0;  // Interior cell or worldspace
     bool m_isInEditMode = false;
 
     // Original HIGGS settings (stored at initialization)

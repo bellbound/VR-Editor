@@ -79,6 +79,7 @@ private:
 
     struct PendingObject {
         RE::TESObjectREFR* ref = nullptr;
+        RE::NiPointer<RE::TESObjectREFR> keepAlive;
         RE::FormID formId = 0;
         RE::NiTransform finalTransform;
         PendingState state = PendingState::WaitingForPlayerToLeave;

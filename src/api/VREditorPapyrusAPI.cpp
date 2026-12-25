@@ -27,7 +27,6 @@ void EnterEditMode(RE::StaticFunctionTag*)
     auto* mgr = EditModeManager::GetSingleton();
     if (!mgr->IsInEditMode()) {
         mgr->Enter();
-        SelectionMenu::GetSingleton()->OnEditModeEnter();
         spdlog::info("VREditorPapyrusAPI: Entered edit mode via Papyrus");
     }
 }
@@ -36,10 +35,6 @@ void ExitEditMode(RE::StaticFunctionTag*)
 {
     auto* mgr = EditModeManager::GetSingleton();
     if (mgr->IsInEditMode()) {
-        ObjectHighlighter::UnhighlightAll();
-        SelectionMenu::GetSingleton()->OnEditModeExit();
-        GalleryMenu::GetSingleton()->OnEditModeExit();
-        ObjectHandleVisualizer::GetSingleton()->OnEditModeExit();
         mgr->Exit();
         spdlog::info("VREditorPapyrusAPI: Exited edit mode via Papyrus");
     }

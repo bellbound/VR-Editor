@@ -9,6 +9,7 @@ namespace Selection {
 // Information about a selected object
 struct SelectionInfo {
     RE::TESObjectREFR* ref = nullptr;
+    RE::NiPointer<RE::TESObjectREFR> keepAlive;  // The game may unload the object while it is selected
     RE::FormID formId = 0;
     RE::NiTransform transformAtSelection;  // Transform when selected (for undo)
 

@@ -18,13 +18,13 @@ void HoverStateManager::SetPendingHover(RE::TESObjectREFR* ref)
         ref = nullptr;
     }
 
-    if (m_pendingRef == ref) {
+    if (m_pendingRef.get() == ref) {
         // Same object, debounce timer continues in Update()
         return;
     }
 
     // Different object - reset debounce timer
-    m_pendingRef = ref;
+    m_pendingRef.reset(ref);
     m_pendingTime = 0.0f;
 }
 
@@ -45,7 +45,7 @@ void HoverStateManager::SetPendingHoverWithRetention(RE::TESObjectREFR* primaryH
     };
 
     // Sticky behavior: If current confirmed hover is still being hit by any ray, keep it
-    if (m_hoveredRef && isInRetentionHits(m_hoveredRef)) {
+    if (m_hoveredRef && isInRetentionHits(m_hoveredRef.get())) {
         // Current highlight is retained - set pending to the same object
         if (m_pendingRef != m_hoveredRef) {
             m_pendingRef = m_hoveredRef;
@@ -56,7 +56,7 @@ void HoverStateManager::SetPendingHoverWithRetention(RE::TESObjectREFR* primaryH
     }
 
     // Pending retention: If pending object (not yet confirmed) is still being hit, keep debouncing
-    if (m_pendingRef && m_pendingRef != m_hoveredRef && isInRetentionHits(m_pendingRef)) {
+    if (m_pendingRef && m_pendingRef != m_hoveredRef && isInRetentionHits(m_pendingRef.get())) {
         // Pending is still being hit, continue debounce (no change needed)
         return;
     }
@@ -70,7 +70,7 @@ void HoverStateManager::Update(float deltaTime)
     // If pending is null, clear confirmed hover
     if (!m_pendingRef) {
         if (m_hoveredRef) {
-            RemoveHoverHighlight(m_hoveredRef);
+            RemoveHoverHighlight(m_hoveredRef.get());
             m_hoveredRef = nullptr;
         }
         return;
@@ -88,21 +88,21 @@ void HoverStateManager::Update(float deltaTime)
     if (m_pendingTime >= kHoverDebounceTime) {
         // Remove highlight from old hover
         if (m_hoveredRef) {
-            RemoveHoverHighlight(m_hoveredRef);
+            RemoveHoverHighlight(m_hoveredRef.get());
         }
 
         // Confirm the new hover
         m_hoveredRef = m_pendingRef;
 
         // Apply highlight to new hover
-        ApplyHoverHighlight(m_hoveredRef);
+        ApplyHoverHighlight(m_hoveredRef.get());
     }
 }
 
 void HoverStateManager::Clear()
 {
     if (m_hoveredRef) {
-        RemoveHoverHighlight(m_hoveredRef);
+        RemoveHoverHighlight(m_hoveredRef.get());
         m_hoveredRef = nullptr;
     }
     m_pendingRef = nullptr;

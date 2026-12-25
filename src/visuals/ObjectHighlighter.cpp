@@ -57,11 +57,11 @@ namespace {
         // The stored effect pointer can become dangling if the game cleaned it up.
         // Instead of directly accessing the stored pointer, iterate through the
         // game's managed effects to find and stop ours safely.
-        if (active.ref) {
+        if (active.formId) {
             auto* processLists = RE::ProcessLists::GetSingleton();
             if (processLists) {
                 RE::TESEffectShader* shader = GetShaderForType(active.type);
-                RE::FormID targetFormId = active.ref->GetFormID();
+                RE::FormID targetFormId = active.formId;
                 bool effectFound = false;
 
                 processLists->ForEachShaderEffect([shader, targetFormId, &effectFound](RE::ShaderReferenceEffect* effect) {
@@ -153,7 +153,7 @@ bool ApplyEffectToRef(RE::TESObjectREFR* ref, HighlightType type) {
 
     // Track the active effect
     ActiveEffect active;
-    active.ref = ref;
+    active.formId = formId;
     active.effect = effect;
     active.type = type;
     g_activeEffects[formId] = active;

@@ -176,14 +176,6 @@ void TutorialManager::ExitEditMode()
 {
     auto* editModeManager = EditModeManager::GetSingleton();
     if (editModeManager->IsInEditMode()) {
-        // Unhighlight all objects when exiting edit mode
-        ObjectHighlighter::UnhighlightAll();
-
-        // Close menus
-        SelectionMenu::GetSingleton()->OnEditModeExit();
-        GalleryMenu::GetSingleton()->OnEditModeExit();
-        ObjectHandleVisualizer::GetSingleton()->OnEditModeExit();
-
         editModeManager->Exit();
         spdlog::info("TutorialManager: Exited edit mode");
     }

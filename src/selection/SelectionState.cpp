@@ -71,6 +71,7 @@ SelectionInfo SelectionState::CreateSelectionInfo(RE::TESObjectREFR* ref)
     }
 
     info.ref = ref;
+    info.keepAlive.reset(ref);
     info.formId = ref->GetFormID();
 
     if (auto* node = ref->Get3D()) {

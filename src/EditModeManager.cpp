@@ -1,10 +1,23 @@
 #include "EditModeManager.h"
 #include "EditModeStateManager.h"
+#include "ui/GalleryMenu.h"
+#include "ui/ObjectHandleVisualizer.h"
+#include "ui/SelectionMenu.h"
 #include "config/ConfigStorage.h"
 #include "config/ConfigOptions.h"
 #include "interfaces/higgsinterface001.h"
 #include "util/SkyrimNetInterface.h"
 #include <spdlog/spdlog.h>
+
+static RE::FormID GetPlayerSpace()
+{
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    auto* cell = player ? player->GetParentCell() : nullptr;
+    if (!cell) return 0;  // Between two cells
+    if (cell->IsInteriorCell()) return cell->GetFormID();
+    auto* world = player->GetWorldspace();
+    return world ? world->GetFormID() : 0;
+}
 
 EditModeManager* EditModeManager::GetSingleton()
 {
@@ -64,15 +77,34 @@ void EditModeManager::Enter()
     }
 
     spdlog::info("EditModeManager: Entering edit mode");
+
+    // A menu left open would hide the pointer and keep the B menu from opening
+    HideUI();
+
     DisableHiggs();
     EnableSkyrimNetHotkeys();
     m_isInEditMode = true;
+    m_enteredIn = GetPlayerSpace();
 
     // Sync config state for MCM display
     Config::ConfigStorage::GetSingleton()->SetInt(Config::Options::kEditModeEnabled, 1);
 
     // Notify state manager to enter initial state (Remote Selection Mode)
     EditModeStateManager::GetSingleton()->OnEditModeEnter();
+
+    SelectionMenu::GetSingleton()->OnEditModeEnter();
+    ObjectHandleVisualizer::GetSingleton()->OnEditModeEnter();
+}
+
+void EditModeManager::ExitIfPlayerLeft()
+{
+    const RE::FormID space = m_isInEditMode ? GetPlayerSpace() : 0;
+    if (space == 0) return;
+    if (m_enteredIn == 0) m_enteredIn = space;
+    if (space != m_enteredIn) {
+        spdlog::info("EditModeManager: Player left {:08X} for {:08X}", m_enteredIn, space);
+        Exit();
+    }
 }
 
 void EditModeManager::Exit()
@@ -84,6 +116,8 @@ void EditModeManager::Exit()
 
     spdlog::info("EditModeManager: Exiting edit mode");
 
+    HideUI();
+
     // Notify state manager to clean up before exiting
     EditModeStateManager::GetSingleton()->OnEditModeExit();
 
@@ -93,6 +127,13 @@ void EditModeManager::Exit()
 
     // Sync config state for MCM display
     Config::ConfigStorage::GetSingleton()->SetInt(Config::Options::kEditModeEnabled, 0);
+}
+
+void EditModeManager::HideUI()
+{
+    SelectionMenu::GetSingleton()->OnEditModeExit();
+    GalleryMenu::GetSingleton()->OnEditModeExit();
+    ObjectHandleVisualizer::GetSingleton()->OnEditModeExit();
 }
 
 void EditModeManager::DisableHiggs()

@@ -54,13 +54,11 @@ void AddedObjectsSpawner::Initialize()
         }
 
         // Index by cell FormKey
-        m_filesByCell[fileData.cellFormKey] = std::move(fileData);
-        totalEntries += m_filesByCell[fileData.cellFormKey].entries.size();
-
+        const std::string cellFormKey = fileData.cellFormKey;
+        totalEntries += fileData.entries.size();
         spdlog::info("AddedObjectsSpawner: Loaded {} entries for cell {} from {}",
-            m_filesByCell[fileData.cellFormKey].entries.size(),
-            fileData.cellFormKey,
-            filePath.filename().string());
+            fileData.entries.size(), cellFormKey, filePath.filename().string());
+        m_filesByCell[cellFormKey] = std::move(fileData);
     }
 
     m_initialized = true;
