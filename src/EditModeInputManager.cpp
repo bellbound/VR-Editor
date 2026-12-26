@@ -82,8 +82,7 @@ void EditModeInputManager::RemoveVrButtonCallback(CallbackId id)
 
 bool EditModeInputManager::OnButtonEvent(bool isLeft, bool isReleased, vr::EVRButtonId buttonId)
 {
-    // Only dispatch events when in edit mode
-    if (!IsInEditMode()) {
+    if (!IsEditing()) {
         return false;  // Don't consume, let other handlers process
     }
 

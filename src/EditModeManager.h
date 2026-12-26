@@ -1,7 +1,21 @@
 #pragma once
 
+#include <string>
+#include <vector>
+
 // Manages the edit mode state for the in-game patcher
 // When in edit mode, normal gameplay is paused and we take over input handling
+
+// A mode of another mod, reached through a button in the edit menu (IGP_RegisterSubMode)
+struct SubMode
+{
+    std::string id;
+    std::wstring tooltip;
+    std::string texture;
+    void (*onBegin)(bool isLeftHand) = nullptr;
+    void (*onEnd)() = nullptr;
+};
+
 class EditModeManager
 {
 public:
@@ -24,6 +38,13 @@ public:
     bool IsInEditMode() const { return m_isInEditMode; }
 
     bool IsInitialized() const { return m_initialized; }
+
+    // While a sub mode runs, edit mode stays on but its input, pointer and menus rest
+    void RegisterSubMode(SubMode subMode);
+    const std::vector<SubMode>& GetSubModes() const { return m_subModes; }
+    bool BeginSubMode(const std::string& id, bool isLeftHand);
+    bool LeaveSubMode(bool showMenu, bool isLeftHand);
+    bool IsInSubMode() const { return m_activeSubMode >= 0; }
 
 private:
     EditModeManager() = default;
@@ -49,6 +70,8 @@ private:
     bool m_initialized = false;
     RE::FormID m_enteredIn = 0;  // Interior cell or worldspace
     bool m_isInEditMode = false;
+    std::vector<SubMode> m_subModes;
+    int m_activeSubMode = -1;
 
     // Original HIGGS settings (stored at initialization)
     double m_originalEnableTrigger = 1.0;  // 1 = enabled, 0 = disabled
@@ -70,4 +93,9 @@ private:
 // Global convenience accessor
 inline bool IsInEditMode() {
     return EditModeManager::GetSingleton()->IsInEditMode();
+}
+
+// In edit mode, and not resting for a sub mode
+inline bool IsEditing() {
+    return IsInEditMode() && !EditModeManager::GetSingleton()->IsInSubMode();
 }

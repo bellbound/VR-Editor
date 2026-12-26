@@ -83,7 +83,11 @@ void FrameCallbackDispatcher::OnMainThreadUpdate()
 
 void FrameCallbackDispatcher::Update(float deltaTime)
 {
-    bool inEditMode = IsInEditMode();
+    // The state manager, which looks for this otherwise, rests during a sub mode
+    if (EditModeManager::GetSingleton()->IsInSubMode()) {
+        EditModeManager::GetSingleton()->ExitIfPlayerLeft();
+    }
+    const bool inEditMode = IsEditing();
 
     // Make a copy before iterating (callbacks may modify the list)
     auto listenersCopy = m_listeners;

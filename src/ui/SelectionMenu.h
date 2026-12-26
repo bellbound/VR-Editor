@@ -553,6 +553,11 @@ private:
             return;
         }
 
+        if (id.starts_with(kSubModePrefix)) {
+            EditModeManager::GetSingleton()->BeginSubMode(id.substr(kSubModePrefix.size()), m_menuOpenedByLeftHand);
+            return;
+        }
+
         spdlog::info("SelectionMenu: Unknown element '{}' selected, ignoring", id);
     }
 
@@ -610,9 +615,9 @@ private:
                 return true;
             }
 
-            // Execute the action and close menu
-            ExecuteActionById(id);
+            // Closed first: a sub mode may open its own menu
             Hide();
+            ExecuteActionById(id);
             return true;
         }
 
@@ -908,9 +913,24 @@ private:
             }
         }
 
+        // Modes of other mods
+        for (const auto& subMode : EditModeManager::GetSingleton()->GetSubModes()) {
+            const std::string elementId = std::string(kSubModePrefix) + subMode.id;
+            P3DUI::ElementConfig config = P3DUI::ElementConfig::Default(elementId.c_str());
+            config.texturePath = subMode.texture.c_str();
+            config.tooltip = subMode.tooltip.c_str();
+            config.scale = 1.1f;
+            config.facingMode = P3DUI::FacingMode::None;
+            if (auto* button = m_api->CreateElement(config)) {
+                m_toolRow->AddChild(button);
+            }
+        }
+
         spdlog::info("SelectionMenu::PopulateToolRow - Added 2 big tool buttons + {} tool buttons",
             hasGalleryItems ? 4 : 3);
     }
+
+    static constexpr std::string_view kSubModePrefix = "submode_";
 
     P3DUI::Interface001* m_api = nullptr;
     P3DUI::Container* m_contextDependentWheel = nullptr;

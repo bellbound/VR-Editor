@@ -111,8 +111,7 @@ bool EditModeTransitioner::IsHandInsideObject(bool isLeft)
 
 bool EditModeTransitioner::OnTriggerPressed(bool isLeft, bool isReleased, vr::EVRButtonId buttonId)
 {
-    // Only care about trigger press, not release
-    if (isReleased) {
+    if (isReleased || EditModeManager::GetSingleton()->IsInSubMode()) {
         return false;
     }
 

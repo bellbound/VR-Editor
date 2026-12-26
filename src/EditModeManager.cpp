@@ -116,6 +116,12 @@ void EditModeManager::Exit()
 
     spdlog::info("EditModeManager: Exiting edit mode");
 
+    if (IsInSubMode()) {
+        const auto onEnd = m_subModes[m_activeSubMode].onEnd;
+        m_activeSubMode = -1;
+        if (onEnd) onEnd();
+    }
+
     HideUI();
 
     // Notify state manager to clean up before exiting
@@ -127,6 +133,48 @@ void EditModeManager::Exit()
 
     // Sync config state for MCM display
     Config::ConfigStorage::GetSingleton()->SetInt(Config::Options::kEditModeEnabled, 0);
+}
+
+void EditModeManager::RegisterSubMode(SubMode subMode)
+{
+    for (auto& known : m_subModes) {
+        if (known.id == subMode.id) {
+            known = std::move(subMode);
+            return;
+        }
+    }
+    spdlog::info("EditModeManager: Sub mode '{}' registered", subMode.id);
+    m_subModes.push_back(std::move(subMode));
+}
+
+bool EditModeManager::BeginSubMode(const std::string& id, bool isLeftHand)
+{
+    if (!m_isInEditMode || IsInSubMode()) return false;
+
+    for (size_t i = 0; i < m_subModes.size(); ++i) {
+        if (m_subModes[i].id != id) continue;
+        spdlog::info("EditModeManager: Sub mode '{}' begins", id);
+        HideUI();
+        EditModeStateManager::GetSingleton()->OnEditModeExit();
+        m_activeSubMode = static_cast<int>(i);
+        m_subModes[i].onBegin(isLeftHand);
+        return true;
+    }
+    return false;
+}
+
+bool EditModeManager::LeaveSubMode(bool showMenu, bool isLeftHand)
+{
+    if (!m_isInEditMode || !IsInSubMode()) return false;
+
+    spdlog::info("EditModeManager: Back from sub mode '{}'", m_subModes[m_activeSubMode].id);
+    m_activeSubMode = -1;
+    EditModeStateManager::GetSingleton()->OnEditModeEnter();
+    ObjectHandleVisualizer::GetSingleton()->OnEditModeEnter();
+    if (showMenu) {
+        SelectionMenu::GetSingleton()->ShowAtHand(isLeftHand);
+    }
+    return true;
 }
 
 void EditModeManager::HideUI()

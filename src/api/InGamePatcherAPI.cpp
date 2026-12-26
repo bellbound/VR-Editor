@@ -405,3 +405,16 @@ IGP_API bool IGP_UndoChanges(uint64_t id) {
     Actions::UndoRedoController::GetSingleton()->PerformUndo();
     return true;
 }
+
+IGP_API bool IGP_RegisterSubMode(const IGP_SubMode* subMode) {
+    if (!subMode || !subMode->id || !subMode->texture || !subMode->onBegin) {
+        return false;
+    }
+    EditModeManager::GetSingleton()->RegisterSubMode({ subMode->id, subMode->tooltip ? subMode->tooltip : L"",
+        subMode->texture, subMode->onBegin, subMode->onEnd });
+    return true;
+}
+
+IGP_API bool IGP_LeaveSubMode(bool showMenu, bool isLeftHand) {
+    return EditModeManager::GetSingleton()->LeaveSubMode(showMenu, isLeftHand);
+}

@@ -52,7 +52,7 @@
 // =============================================================================
 
 // Current API version - increment when adding new functions
-constexpr uint32_t IGP_API_VERSION = 2;
+constexpr uint32_t IGP_API_VERSION = 3;
 
 // =============================================================================
 // Types
@@ -78,6 +78,16 @@ struct IGP_Change {
     uint32_t formID;
     float fromPosition[3], fromAngle[3], fromScale;   // Add: ignored
     float toPosition[3], toAngle[3], toScale;         // Remove: ignored
+};
+
+// A mode of another mod with its own button in the edit menu. While it runs, edit mode stays on,
+// but its input, pointer and menus rest. The strings are copied.
+struct IGP_SubMode {
+    const char* id;
+    const wchar_t* tooltip;
+    const char* texture;                  // e.g. "textures\\MyMod\\button.dds"
+    void (*onBegin)(bool isLeftHand);     // the button was chosen with this hand
+    void (*onEnd)();                      // edit mode ended meanwhile; not called by IGP_LeaveSubMode
 };
 
 // Callback for edit mode changes
@@ -122,6 +132,10 @@ typedef void (*IGP_UnregisterSelectionCallbackFn)(IGP_SelectionCallback callback
 // Changes made by another mod (since version 2)
 typedef uint64_t (*IGP_RecordChangesFn)(const IGP_Change* changes, uint32_t count, const char* label);
 typedef bool (*IGP_UndoChangesFn)(uint64_t id);
+
+// Sub modes (since version 3)
+typedef bool (*IGP_RegisterSubModeFn)(const IGP_SubMode* subMode);
+typedef bool (*IGP_LeaveSubModeFn)(bool showMenu, bool isLeftHand);
 
 // =============================================================================
 // API Function Declarations
@@ -229,6 +243,12 @@ IGP_API uint64_t IGP_RecordChanges(const IGP_Change* changes, uint32_t count, co
 // Undoes that step; false when something newer stands in the history.
 IGP_API bool IGP_UndoChanges(uint64_t id);
 
+// Adds the sub mode's button to the edit menu; the same id again replaces it.
+IGP_API bool IGP_RegisterSubMode(const IGP_SubMode* subMode);
+
+// Back to editing, with the edit menu open at that hand if wanted. False when no sub mode runs.
+IGP_API bool IGP_LeaveSubMode(bool showMenu, bool isLeftHand);
+
 #ifndef IN_GAME_PATCHER_EXPORTS
 
 #include <windows.h>
@@ -255,6 +275,8 @@ namespace InGamePatcherAPI {
     inline IGP_UnregisterSelectionCallbackFn UnregisterSelectionCallback = nullptr;
     inline IGP_RecordChangesFn RecordChanges = nullptr;
     inline IGP_UndoChangesFn UndoChanges = nullptr;
+    inline IGP_RegisterSubModeFn RegisterSubMode = nullptr;
+    inline IGP_LeaveSubModeFn LeaveSubMode = nullptr;
 
     // Attempts to load the In-Game Patcher DLL and populate function pointers
     // Returns true if DLL was found and API version is compatible
@@ -290,6 +312,8 @@ namespace InGamePatcherAPI {
         UnregisterSelectionCallback = (IGP_UnregisterSelectionCallbackFn)GetProcAddress(hDLL, "IGP_UnregisterSelectionCallback");
         RecordChanges = (IGP_RecordChangesFn)GetProcAddress(hDLL, "IGP_RecordChanges");
         UndoChanges = (IGP_UndoChangesFn)GetProcAddress(hDLL, "IGP_UndoChanges");
+        RegisterSubMode = (IGP_RegisterSubModeFn)GetProcAddress(hDLL, "IGP_RegisterSubMode");
+        LeaveSubMode = (IGP_LeaveSubModeFn)GetProcAddress(hDLL, "IGP_LeaveSubMode");
 
         return true;
     }
