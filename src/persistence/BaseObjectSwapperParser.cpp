@@ -638,7 +638,34 @@ bool BaseObjectSwapperParser::WriteConsolidatedIniFile(
         }
     }
 
-    // Write to the latest file
+    return WriteSections(latestFilePath, finalSections);
+}
+
+void BaseObjectSwapperParser::RemoveCell(const std::string& cellEditorId, const std::string& cellFormKey) const
+{
+    const auto singlePath = GetDataFolderPath() / "VREditor_SWAP.ini";
+    const auto singleLatest = GetLatestFilePath(singlePath);
+    auto cells = ParseConsolidatedIniFile(std::filesystem::exists(singleLatest) ? singleLatest : singlePath);
+    if (cells.erase(cellFormKey) > 0) {
+        std::vector<CellSectionData> sections;
+        for (auto& [key, cell] : cells) {
+            sections.push_back({ key, cell.first, std::move(cell.second) });
+        }
+        WriteSections(singleLatest, sections);
+    }
+
+    const auto cellPath = GetDataFolderPath() / BuildIniFileName(cellEditorId, cellFormKey);
+    std::error_code ec;
+    std::filesystem::remove(GetLatestFilePath(cellPath), ec);
+    std::filesystem::remove(cellPath, ec);
+    if (std::filesystem::exists(cellPath)) {
+        WriteSections(GetLatestFilePath(cellPath), {});
+    }
+}
+
+bool BaseObjectSwapperParser::WriteSections(const std::filesystem::path& latestFilePath,
+                                            const std::vector<CellSectionData>& finalSections) const
+{
     std::ofstream file(latestFilePath, std::ios::trunc);
     if (!file.is_open()) {
         spdlog::error("BaseObjectSwapperParser: Failed to open {} for writing",

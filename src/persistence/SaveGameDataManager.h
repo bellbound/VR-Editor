@@ -47,7 +47,7 @@ private:
     // Record type identifier (4-byte "type" for SKSE)
     // 'IGPV' = InGamePatcherVR
     static constexpr uint32_t kRecordType = 'VGPI';  // Reversed for little-endian: "IGPV"
-    static constexpr uint32_t kDataVersion = 3;      // v3: Added cellFormKey and cellEditorId fields
+    static constexpr uint32_t kDataVersion = 4;      // v3: cellFormKey and cellEditorId, v4: wasCreated
 
     // Gallery record type: 'GALY'
     static constexpr uint32_t kGalleryRecordType = 'YLAG';  // Reversed for little-endian: "GALY"

@@ -1,5 +1,6 @@
 #include "VRBuilderNativePapyrusAPI.h"
 #include "../EditModeManager.h"
+#include "../actions/ActionHistoryRepository.h"
 #include "../HealthCheck.h"
 #include "../util/PositioningUtil.h"
 #include "../util/RotationMath.h"
@@ -75,6 +76,12 @@ void ResetCurrentCellEdits(RE::StaticFunctionTag*)
     }
 
     RE::SendHUDMessage::ShowHUDMessage(fmt::format("VR Editor: Resetting {}...", cellName).c_str());
+
+    // The selection and the undo steps may point at copies that are deleted below
+    if (EditModeManager::GetSingleton()->IsInEditMode()) {
+        EditModeManager::GetSingleton()->Exit();
+    }
+    Actions::ActionHistoryRepository::GetSingleton()->Clear();
 
     auto* registry = Persistence::ChangedObjectRegistry::GetSingleton();
     auto entries = registry->ExtractEntriesForCell(cellFormKey);
@@ -164,31 +171,7 @@ void ResetCurrentCellEdits(RE::StaticFunctionTag*)
         }
     }
 
-    // Remove BOS swap/session files for this cell
-    {
-        auto* bos = Persistence::BaseObjectSwapperParser::GetSingleton();
-        auto swapFileName = Persistence::BaseObjectSwapperParser::BuildIniFileName(cellEditorId, cellFormKey);
-        auto sessionFileName = Persistence::BaseObjectSwapperParser::BuildLatestIniFileName(cellEditorId, cellFormKey);
-
-        auto swapPath = bos->GetDataFolderPath() / swapFileName;
-        auto sessionPath = bos->GetVREditorFolderPath() / sessionFileName;
-
-        std::error_code ec;
-        if (std::filesystem::exists(swapPath)) {
-            std::filesystem::remove(swapPath, ec);
-            if (ec) {
-                spdlog::warn("VRBuilderNativePapyrusAPI: Failed to delete {}", swapPath.string());
-            }
-        }
-        if (std::filesystem::exists(sessionPath)) {
-            std::filesystem::remove(sessionPath, ec);
-            if (ec) {
-                spdlog::warn("VRBuilderNativePapyrusAPI: Failed to delete {}", sessionPath.string());
-            }
-        }
-    }
-
-    // NOTE: Spriggit export feature removed - no partials to clean up
+    Persistence::BaseObjectSwapperParser::GetSingleton()->RemoveCell(cellEditorId, cellFormKey);
 
     std::string message = fmt::format("VR Editor: Reset {} objects", resetCount);
     if (removedAddedCount > 0) {

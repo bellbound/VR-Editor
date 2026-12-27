@@ -266,43 +266,6 @@ bool AddedObjectsParser::WriteIniFile(const std::filesystem::path& filePath,
         return true;  // Nothing to write
     }
 
-    // Read existing entries and merge
-    auto existingData = ParseIniFile(filePath);
-    std::vector<AddedObjectEntry> mergedEntries;
-
-    // Use position as unique key for deduplication
-    auto positionKey = [](const AddedObjectEntry& e) {
-        return fmt::format("{:.2f},{:.2f},{:.2f}", e.position.x, e.position.y, e.position.z);
-    };
-
-    std::unordered_map<std::string, size_t> positionToIndex;
-
-    // Add existing entries first
-    for (auto& entry : existingData.entries) {
-        std::string key = positionKey(entry);
-        positionToIndex[key] = mergedEntries.size();
-        mergedEntries.push_back(std::move(entry));
-    }
-
-    // Smart merge: add/update with new entries, preserving existing metadata when new is empty
-    for (const auto& entry : entries) {
-        std::string key = positionKey(entry);
-        auto it = positionToIndex.find(key);
-        if (it != positionToIndex.end()) {
-            // Entry exists - merge metadata (preserve existing if new is empty)
-            AddedObjectEntry merged = entry;
-            EntryMetadata existingMeta = mergedEntries[it->second].GetMetadata();
-            EntryMetadata newMeta = merged.GetMetadata();
-            newMeta.MergeFrom(existingMeta);  // Fill empty fields from existing
-            merged.SetMetadata(newMeta);
-            mergedEntries[it->second] = std::move(merged);
-        } else {
-            // Add new
-            positionToIndex[key] = mergedEntries.size();
-            mergedEntries.push_back(entry);
-        }
-    }
-
     // Write to a temporary file first, then rename for atomic operation
     std::filesystem::path tempPath = filePath;
     tempPath += ".tmp";
@@ -337,10 +300,10 @@ bool AddedObjectsParser::WriteIniFile(const std::filesystem::path& filePath,
 
         // Write [AddedObjects] section
         file << "[AddedObjects]\n";
-        file << "; Added objects (" << mergedEntries.size() << " entries)\n";
+        file << "; Added objects (" << entries.size() << " entries)\n";
         file << "\n";
 
-        for (const auto& entry : mergedEntries) {
+        for (const auto& entry : entries) {
             // Always write comment line for consistency (enables metadata preservation on merge)
             file << entry.ToCommentLine() << "\n";
             file << entry.ToIniLine() << "\n";
@@ -391,7 +354,7 @@ bool AddedObjectsParser::WriteIniFile(const std::filesystem::path& filePath,
 #endif
 
         spdlog::info("AddedObjectsParser: Wrote {} entries to {}",
-            mergedEntries.size(), filePath.string());
+            entries.size(), filePath.string());
 
         return true;
 
@@ -416,7 +379,7 @@ bool AddedObjectsParser::WriteConsolidatedIniFile(
     const std::filesystem::path& filePath,
     const std::vector<AddedObjectsCellSection>& cellSections) const
 {
-    if (cellSections.empty()) {
+    if (cellSections.empty() && !std::filesystem::exists(filePath)) {
         return true;  // Nothing to write
     }
 

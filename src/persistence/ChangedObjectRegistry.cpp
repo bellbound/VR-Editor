@@ -3,6 +3,7 @@
 #include "../log.h"
 #include <RE/P/PlayerCharacter.h>
 #include <RE/T/TESObjectCELL.h>
+#include <utility>
 
 namespace Persistence {
 
@@ -235,8 +236,11 @@ void ChangedObjectRegistry::OnActionUndone(const Util::ActionId& undoneActionId)
     std::vector<std::string> toRemove;
 
     for (const auto& [key, data] : m_entries) {
-        if (data.createdThisSession &&
+        if (data.createdThisSession && !data.exported &&
             data.firstChangeActionId == undoneActionId) {
+            if (data.saveData.wasCreated) {
+                m_cellsWithRemovedCopies[data.saveData.cellFormKey] = data.saveData.cellEditorId;
+            }
             toRemove.push_back(key);
         }
     }
@@ -315,6 +319,7 @@ void ChangedObjectRegistry::ClearPendingExportFlags()
         // Created objects need to keep their flag until AddedObjects export runs
         if (data.hasPendingExportChanges && !data.saveData.wasCreated) {
             data.hasPendingExportChanges = false;
+            data.exported = true;
             cleared++;
         }
     }
@@ -336,6 +341,12 @@ void ChangedObjectRegistry::ClearPendingExportFlagsForCreatedObjects()
     }
 
     spdlog::trace("ChangedObjectRegistry: Cleared pending export flags on {} created objects", cleared);
+}
+
+std::unordered_map<std::string, std::string> ChangedObjectRegistry::TakeCellsWithRemovedCopies()
+{
+    std::unique_lock lock(m_mutex);
+    return std::exchange(m_cellsWithRemovedCopies, {});
 }
 
 std::optional<ChangedObjectSaveGameData> ChangedObjectRegistry::GetOriginalState(
@@ -374,6 +385,9 @@ ChangedObjectRegistry::ExtractEntriesForCell(const std::string& cellFormKey)
 
     for (auto it = m_entries.begin(); it != m_entries.end();) {
         if (it->second.saveData.cellFormKey == cellFormKey) {
+            if (it->second.saveData.wasCreated) {
+                m_cellsWithRemovedCopies[cellFormKey] = it->second.saveData.cellEditorId;
+            }
             extracted.emplace_back(it->first, std::move(it->second));
             it = m_entries.erase(it);
         } else {
@@ -422,53 +436,28 @@ void ChangedObjectRegistry::Clear()
 
     size_t count = m_entries.size();
     m_entries.clear();
+    m_cellsWithRemovedCopies.clear();
     spdlog::info("ChangedObjectRegistry: Cleared {} entries", count);
 }
 
-void ChangedObjectRegistry::MarkPendingHardDelete(const std::string& formKey)
+void ChangedObjectRegistry::DeleteRemovedCopies()
 {
     std::unique_lock lock(m_mutex);
 
-    auto it = m_entries.find(formKey);
-    if (it != m_entries.end()) {
-        it->second.saveData.pendingHardDelete = true;
-        spdlog::info("ChangedObjectRegistry: Marked {} for hard delete on next load", formKey);
-    } else {
-        spdlog::warn("ChangedObjectRegistry: Cannot mark {} for hard delete - not found in registry", formKey);
-    }
-}
-
-void ChangedObjectRegistry::ProcessPendingHardDeletes()
-{
-    std::unique_lock lock(m_mutex);
-
-    size_t processed = 0;
-    for (auto& [formKey, data] : m_entries) {
-        if (!data.saveData.pendingHardDelete) {
-            continue;
+    const size_t deleted = std::erase_if(m_entries, [](const auto& item) {
+        const auto& [formKey, data] = item;
+        if (!data.saveData.wasCreated || !data.saveData.wasDeleted) {
+            return false;
         }
-
-        RE::FormID runtimeId = FormKeyUtil::ResolveToRuntimeFormID(formKey);
-        if (runtimeId == 0) {
-            spdlog::warn("ChangedObjectRegistry: Failed to resolve {} for hard delete", formKey);
-            data.saveData.pendingHardDelete = false;
-            continue;
-        }
-
-        auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(runtimeId);
-        if (ref) {
+        auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(FormKeyUtil::ResolveToRuntimeFormID(formKey));
+        if (ref && ref->IsDisabled()) {
             ref->SetDelete(true);
-            spdlog::info("ChangedObjectRegistry: SetDelete on dynamic ref {:08X} ({})", runtimeId, formKey);
-            processed++;
-        } else {
-            spdlog::warn("ChangedObjectRegistry: Could not find ref {:08X} for hard delete", runtimeId);
         }
+        return true;
+    });
 
-        data.saveData.pendingHardDelete = false;
-    }
-
-    if (processed > 0) {
-        spdlog::info("ChangedObjectRegistry: Processed {} pending hard deletes", processed);
+    if (deleted > 0) {
+        spdlog::info("ChangedObjectRegistry: Deleted {} removed copies for good", deleted);
     }
 }
 

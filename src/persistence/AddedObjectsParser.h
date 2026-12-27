@@ -98,8 +98,7 @@ public:
 
     // ========== Writing ==========
 
-    // Write entries to an INI file for a specific cell
-    // If file exists, merges with existing entries (updating duplicates by position)
+    // Write the INI file of a cell; entries are all its copies
     // Returns true on success
     bool WriteIniFile(const std::filesystem::path& filePath,
                       const std::string& cellFormKey,

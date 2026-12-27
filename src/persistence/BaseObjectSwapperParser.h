@@ -120,6 +120,10 @@ public:
     bool WriteConsolidatedIniFile(const std::filesystem::path& filePath,
                                    const std::vector<CellSectionData>& cellSections) const;
 
+    // Take a cell's edits out of the single file and of its own file. The game may hold the swap
+    // files open, so the result goes to the latest files, which replace them at the next start.
+    void RemoveCell(const std::string& cellEditorId, const std::string& cellFormKey) const;
+
     // ========== Content Generation Helpers ==========
 
     // Write the file header (title, description)
@@ -181,6 +185,8 @@ public:
     static bool ParsePropertyString(std::string_view props, BOSTransformEntry& entry);
 
 private:
+    bool WriteSections(const std::filesystem::path& path, const std::vector<CellSectionData>& sections) const;
+
     BaseObjectSwapperParser() = default;
     ~BaseObjectSwapperParser() = default;
     BaseObjectSwapperParser(const BaseObjectSwapperParser&) = delete;

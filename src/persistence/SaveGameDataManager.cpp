@@ -3,6 +3,7 @@
 #include "CreatedObjectTracker.h"
 #include "BaseObjectSwapperExporter.h"
 #include "AddedObjectsExporter.h"
+#include "../actions/ActionHistoryRepository.h"
 #include "../config/ConfigStorage.h"
 #include "../config/ConfigOptions.h"
 #include "../gallery/GalleryManager.h"
@@ -147,6 +148,13 @@ void SaveGameDataManager::OnSave(SKSE::SerializationInterface* intfc)
         }
         if (!WriteString(intfc, save.cellEditorId)) {
             spdlog::error("SaveGameDataManager: Failed to write cellEditorId for entry {}", written);
+            return;
+        }
+
+        // v4
+        uint8_t created = save.wasCreated ? 1 : 0;
+        if (!intfc->WriteRecordData(created)) {
+            spdlog::error("SaveGameDataManager: Failed to write created flag for entry {}", written);
             return;
         }
 
@@ -306,7 +314,7 @@ void SaveGameDataManager::OnLoad(SKSE::SerializationInterface* intfc)
             continue;
         }
 
-        if (version != kDataVersion) {
+        if (version > kDataVersion) {
             spdlog::warn("SaveGameDataManager: Unknown version {}, attempting to load anyway", version);
         }
 
@@ -385,6 +393,18 @@ void SaveGameDataManager::OnLoad(SKSE::SerializationInterface* intfc)
             // Note: for version < 3, cellFormKey and cellEditorId remain empty (default)
             // The exporters will fall back to runtime lookup for these legacy entries
 
+            if (version >= 4) {
+                uint8_t created = 0;
+                if (!intfc->ReadRecordData(created)) {
+                    spdlog::error("SaveGameDataManager: Failed to read created flag for entry {}", i);
+                    return;
+                }
+                saveData.wasCreated = (created != 0);
+            } else {
+                // A runtime object that is not deleted can only be a copy of ours
+                saveData.wasCreated = !saveData.wasDeleted && saveData.formKeyString.ends_with("~DYNAMIC");
+            }
+
             entries.push_back(std::move(saveData));
         }
     }
@@ -408,6 +428,10 @@ void SaveGameDataManager::OnRevert(SKSE::SerializationInterface* /*intfc*/)
 
     auto* gallery = Gallery::GalleryManager::GetSingleton();
     gallery->Clear();
+
+    // Undo steps and copies belong to the game that is being left
+    Actions::ActionHistoryRepository::GetSingleton()->Clear();
+    CreatedObjectTracker::GetSingleton()->Clear();
 
     // Reset editor settings to defaults
     Selection::VirtualRaycastManager::SetLightSelectionEnabled(true);

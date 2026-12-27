@@ -1,5 +1,7 @@
 #include "RaycastRenderer.h"
+#include "../log.h"
 #include <cmath>
+#include <utility>
 
 namespace RaycastRenderer {
 
@@ -159,7 +161,11 @@ namespace {
 
 void Show(const LineParams& line, BeamType type) {
     auto* spellOrigin = GetSpellOriginNode();
-    if (!spellOrigin) {
+    if (!spellOrigin || spellOrigin->GetChildren().size() < 2) {
+        static bool warned = false;
+        if (!std::exchange(warned, true)) {
+            spdlog::warn("RaycastRenderer: No beam, the game's teleport arc {}", spellOrigin ? "has no parts" : "is missing");
+        }
         return;
     }
 

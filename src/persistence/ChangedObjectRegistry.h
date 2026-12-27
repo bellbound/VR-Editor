@@ -22,7 +22,6 @@ struct ChangedObjectSaveGameData {
     std::string cellEditorId;            // Parent cell editor ID (captured at registration time)
     bool wasDeleted = false;             // True if object is currently "deleted"
     bool wasCreated = false;             // True if object was created by this mod (e.g., via copy)
-    bool pendingHardDelete = false;       // True if dynamic ref needs SetDelete() on next load
     int64_t timestamp = 0;               // Unix timestamp (seconds since epoch) when first modified
 
     ChangedObjectSaveGameData() = default;
@@ -40,6 +39,7 @@ struct ChangedObjectRuntimeData {
     RE::NiTransform currentTransform;    // Current transform (for BOS export)
     std::string locationName;            // Location name for INI file grouping
     bool hasPendingExportChanges = false;// True if currentTransform differs from last export
+    bool exported = false;               // The swap file has a line for it, so an undo must write the original back
 
     ChangedObjectRuntimeData() = default;
 };
@@ -103,20 +103,14 @@ public:
     // If the undone action's ID matches an entry's firstChangeActionId AND
     // the entry was created this session, removes the entry from registry
     //
-    // This allows "full undo" - if user undoes all changes to an object
-    // in a session, the object is removed from the changed objects list
+    // Entries that are in the swap file already stay, so that the next save writes the restored state
     void OnActionUndone(const Util::ActionId& undoneActionId);
 
     // ========== Deferred Hard Delete (for Dynamic Refs) ==========
 
-    // Mark a dynamic object for hard deletion on next load
-    // Called when deleting dynamic refs (copies/gallery spawns)
-    // The actual SetDelete() is deferred to PostLoadGame for safety
-    void MarkPendingHardDelete(const std::string& formKey);
-
-    // Process all pending hard deletes
-    // Called from PostLoadGame - calls SetDelete(true) on marked dynamic refs
-    void ProcessPendingHardDeletes();
+    // Copies the player removed are only disabled, so that undo works. Called from PostLoadGame,
+    // when undo is no longer possible: deletes them for good.
+    void DeleteRemovedCopies();
 
     // ========== Transform Updates (for BOS Export) ==========
 
@@ -140,6 +134,9 @@ public:
 
     // Clear pending export flags for created objects only (called after AddedObjects export)
     void ClearPendingExportFlagsForCreatedObjects();
+
+    // Cells (FormKey -> editor ID) that lost a copy by undo or reset since the last call
+    std::unordered_map<std::string, std::string> TakeCellsWithRemovedCopies();
 
     // ========== Query ==========
 
@@ -177,6 +174,7 @@ private:
     // Map of formKey -> runtime data
     // Key is the stable form key string (e.g., "0x10C0E3~Skyrim.esm")
     std::unordered_map<std::string, ChangedObjectRuntimeData> m_entries;
+    std::unordered_map<std::string, std::string> m_cellsWithRemovedCopies;
 
     // Thread safety: SKSE serialization callbacks run on different threads
     // Uses shared_mutex for read-heavy workload (many queries, fewer writes)

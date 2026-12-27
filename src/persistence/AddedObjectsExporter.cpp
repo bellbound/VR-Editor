@@ -9,6 +9,7 @@
 #include <RE/T/TESModel.h>
 #include <RE/T/TESObjectCELL.h>
 #include <cmath>
+#include <filesystem>
 
 namespace Persistence {
 
@@ -39,24 +40,38 @@ size_t AddedObjectsExporter::ExportPendingCreatedObjects()
     auto* registry = ChangedObjectRegistry::GetSingleton();
     const auto& allEntries = registry->GetAllEntries();
 
-    // Filter to only created objects
+    // The files list every copy that exists, so any change writes all of them again
+    auto emptiedCells = registry->TakeCellsWithRemovedCopies();
+    bool changed = !emptiedCells.empty();
     std::vector<std::pair<std::string, const ChangedObjectRuntimeData*>> createdEntries;
     for (const auto& [formKey, data] : allEntries) {
-        if (data.saveData.wasCreated && data.hasPendingExportChanges) {
+        if (!data.saveData.wasCreated) continue;
+        changed = changed || data.hasPendingExportChanges;
+        if (data.saveData.wasDeleted) {
+            emptiedCells.emplace(data.saveData.cellFormKey, data.saveData.cellEditorId);
+        } else {
             createdEntries.emplace_back(formKey, &data);
         }
     }
 
-    if (createdEntries.empty()) {
+    if (!changed) {
         spdlog::trace("AddedObjectsExporter: No pending created objects to export");
         return 0;
     }
 
     spdlog::info("AddedObjectsExporter: Exporting {} created objects", createdEntries.size());
+    for (const auto& [formKey, data] : createdEntries) {
+        emptiedCells.erase(data->saveData.cellFormKey);
+    }
+    for (const auto& [cellFormKey, cellEditorId] : emptiedCells) {
+        std::error_code ec;
+        std::filesystem::remove(AddedObjectsParser::GetSingleton()->GetVREditorFolderPath() /
+            AddedObjectsParser::BuildIniFileName(cellEditorId, cellFormKey), ec);
+    }
+
     size_t exported = ExportEntries(createdEntries);
 
-    // Clear pending flags for created objects after successful export
-    if (exported > 0) {
+    if (exported > 0 || createdEntries.empty()) {
         registry->ClearPendingExportFlagsForCreatedObjects();
     }
 
@@ -66,10 +81,6 @@ size_t AddedObjectsExporter::ExportPendingCreatedObjects()
 size_t AddedObjectsExporter::ExportEntries(
     const std::vector<std::pair<std::string, const ChangedObjectRuntimeData*>>& entries)
 {
-    if (entries.empty()) {
-        return 0;
-    }
-
     // Group entries by cell
     auto groupedEntries = GroupEntriesByCell(entries);
 
@@ -271,8 +282,10 @@ AddedObjectsExporter::GroupEntriesByCell(
             continue;
         }
 
-        // Convert to AddedObjectEntry using stored transform data
-        AddedObjectEntry addedEntry = TransformToEntry(data->currentTransform, data->saveData.baseFormKey);
+        // Copies from an earlier session have no stored transform, but the game keeps them all in memory
+        auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(FormKeyUtil::ResolveToRuntimeFormID(formKey));
+        AddedObjectEntry addedEntry = ref ? ReferenceToEntry(ref, 0)
+                                          : TransformToEntry(data->currentTransform, data->saveData.baseFormKey);
 
         if (addedEntry.baseFormString.empty()) {
             spdlog::warn("AddedObjectsExporter: Could not create entry for {} (no base form)", formKey);

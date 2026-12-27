@@ -72,16 +72,12 @@ public:
             // Disable the object - hides it but keeps it in the game for undo
             info.ref->Disable();
 
-            // Dynamic refs (copies/gallery): mark for hard delete on next load
-            // Plugin refs: only disabled, can be re-enabled
+            // The registry deletes copies for good on the next load
             if (isDynamic) {
-                std::string dynamicKey = fmt::format("0x{:08X}~DYNAMIC", info.formId);
-                registry->MarkPendingHardDelete(dynamicKey);
-
                 // Remove from CreatedObjectTracker so it won't be respawned
                 Persistence::CreatedObjectTracker::GetSingleton()->Remove(info.ref);
 
-                spdlog::info("DeleteHandler: Disabled dynamic ref {:08X}, marked for hard delete, removed from tracker", info.formId);
+                spdlog::info("DeleteHandler: Disabled copy {:08X}", info.formId);
             } else {
                 spdlog::info("DeleteHandler: Disabled plugin ref {:08X}", info.formId);
             }
@@ -94,13 +90,13 @@ public:
         }
 
         // Record action for undo
+        spdlog::info("DeleteHandler: Disabled {} objects", deletedObjects.size());
         DeleteAction action(std::move(deletedObjects));
         ActionHistoryRepository::GetSingleton()->Add(std::move(action));
 
         // Clear selection (objects are "gone")
         selectionState->ClearAll();
 
-        spdlog::info("DeleteHandler: Disabled {} objects", deletedObjects.size());
         return true;
     }
 
