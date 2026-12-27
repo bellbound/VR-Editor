@@ -290,6 +290,10 @@ private:
         if (event->type == P3DUI::EventType::ActivateDown) {
             // Central orb - close gallery menu only (does NOT exit edit mode)
             if (id == "gallery_central_orb") {
+                // The orb sits in the hand while the menu is carried, so the trigger that puts it down lands here
+                if (m_isPositioning) {
+                    return OnTriggerPressed(m_positioningHand, false);
+                }
                 spdlog::info("GalleryMenu: Central orb activated - closing gallery menu");
                 Close();
                 return true;
