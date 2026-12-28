@@ -207,3 +207,9 @@ If you want to share your creations, you have two main options:
 - **Shizof** — Engine wizardry behind Spell Wheel, which was a great inspiration for this mod. And extra thanks & credits for letting me use the super cool swirling orb thingy effect
 - **RavenKZP** — Inspiration from In-Game Patcher  
 - **Icons8** — UI icons
+
+---
+
+## License
+
+GPL-3.0-or-later, with the modding and linking exceptions in [EXCEPTIONS.md](EXCEPTIONS.md). Parts by others: [THIRD_PARTY.md](THIRD_PARTY.md).
