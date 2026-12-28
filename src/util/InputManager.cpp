@@ -1,5 +1,6 @@
 #include "InputManager.h"
 #include "MenuChecker.h"
+#include "../EditModeManager.h"
 #include "../log.h"
 #include "../HealthCheck.h"
 #include "../interfaces/ThreeDUIInterface001.h"
@@ -11,6 +12,12 @@ uint64_t InputManager::s_lastButtonState[2] = {0, 0};
 uint64_t InputManager::s_blockedHeldButtons[2] = {0, 0};
 uint32_t InputManager::s_blockedAxes[2] = {0, 0};
 uint64_t InputManager::s_p3duiSkippedButtons[2] = {0, 0};  // Buttons skipped due to 3DUI hover
+
+// Other mods that use the same buttons ask this before they act (Quick Mod Menu NG's thumbstick click).
+extern "C" __declspec(dllexport) uint64_t GetClaimedVRButtons(bool leftHand)
+{
+	return !leftHand && IsEditing() ? vr::ButtonMaskFromId(vr::k_EButton_SteamVR_Touchpad) : 0;
+}
 
 InputManager* InputManager::GetSingleton()
 {
