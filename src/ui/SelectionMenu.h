@@ -83,7 +83,7 @@ public:
             return false;
         }
 
-        spdlog::info("SelectionMenu::Initialize - 3D UI subsystems initialized successfully (version {})", interfaceVersion);
+        spdlog::info("SelectionMenu::Initialize - 3D UI subsystems initialized successfully (version {})", m_api->GetInterfaceVersion());
         m_initialized = true;
         return true;
     }
