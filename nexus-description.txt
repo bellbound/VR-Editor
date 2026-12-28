@@ -63,7 +63,7 @@ Everything you change is saved with your game and is still there the next time y
 [/spoiler]
 
 [color=#ffe599][size=4][b]◈ Move NPCs[/b][/size][/color]
-[size=4]Grab an NPC with the laser and put them somewhere else - handy for screenshots. They pick their routine back up when you leave edit mode.[/size]
+[size=4]Grab an NPC with the laser and put them somewhere else - handy for screenshots. They pick their routine back up when you leave edit mode. Mannequins stay where you put them.[/size]
 
 [color=#ffe599][size=4][b]◈ Undo & Redo[/b][/size][/color]
 [size=4]Double-tap A to undo, double-tap B to redo. Both are in the wheel menu too.[/size]
@@ -77,18 +77,20 @@ Everything you change is saved with your game and is still there the next time y
 
 [center][color=#ffd966][size=5][b]REQUIREMENTS[/b][/size][/color][/center]
 
-[left][size=4][url=https://www.nexusmods.com/skyrimspecialedition/mods/169497]◈ 3DUI[/url][/size][/left]
+[left][size=4][url=https://www.nexusmods.com/skyrimspecialedition/mods/169497]◈ 3DUI[/url] - 0.10.13 or newer[/size][/left]
 [left][size=4][url=https://www.nexusmods.com/skyrimspecialedition/mods/27782]◈ Skyrim VR Tools[/url][/size][/left]
 [left][size=4][url=https://www.nexusmods.com/skyrimspecialedition/mods/60805]◈ Base Object Swapper[/url][/size][/left]
-[left][size=4][url=https://www.nexusmods.com/skyrimspecialedition/mods/58101]◈ Address Library for Skyrim VR[/url][/size][/left]
+[left][size=4][url=https://www.nexusmods.com/skyrimspecialedition/mods/58101]◈ Address Library for Skyrim VR[/url] - 0.250 or newer[/size][/left]
 [left][size=4][url=https://www.nexusmods.com/skyrimspecialedition/mods/106712]◈ Skyrim VR ESL Support[/url][/size][/left]
 [left][/left]
+[left][size=4]◈ SkyUI VR - optional, for the settings menu.[/size][/left]
+[left][size=4]◈ VRIK - optional, to enter edit mode with a gesture.[/size][/left]
 [left][size=4][url=https://www.nexusmods.com/skyrimspecialedition/mods/59818]◈ A crashlogger[/url] - not required, but you should have one anyway.[/size][/left]
 
 [color=#ffe599][size=4][b]Safety & Compatibility[/b][/size][/color]
 [size=4]This is an SKSE mod, so it can be installed or uninstalled at any point in a playthrough. Objects you already changed stay as they are, because they live in your save and in the generated INI files.
 
-It is compatible with the vast majority of mods, including Spell Bender VR. Mods that rewrite every projectile at the engine level may not get along with it. There are no other known incompatibilities - please let me know if you find one.[/size]
+It is compatible with the vast majority of mods, including Spell Bender VR. Mods that rewrite every projectile at the engine level may not get along with it. Quick Mod Menu also uses the right thumbstick press, which switches the selection mode here: give it another button in QuickModMenuNG.ini. There are no other known incompatibilities - please let me know if you find one.[/size]
 
 
 [center][color=#ffd966][size=5][b]BETA[/b][/size][/color][/center]

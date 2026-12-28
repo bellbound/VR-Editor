@@ -274,7 +274,7 @@ void HandleMessage(SKSE::MessagingInterface::Message* a_msg)
 
 		// Notify user if VR interactivity is unavailable due to missing dependency
 		if (InputManager::GetSingleton()->IsSkyrimVRToolsMissing()) {
-			RE::SendHUDMessage::ShowHUDMessage("InGamePatcher VR: SkyrimVRTools not found - VR interactions disabled");
+			RE::SendHUDMessage::ShowHUDMessage("VR Editor: Skyrim VR Tools not found - VR interactions disabled");
 			spdlog::warn("Displayed user notification: SkyrimVRTools missing");
 		}
 
@@ -289,7 +289,7 @@ void HandleMessage(SKSE::MessagingInterface::Message* a_msg)
 
 		// Notify user if VR interactivity is unavailable due to missing dependency
 		if (InputManager::GetSingleton()->IsSkyrimVRToolsMissing()) {
-			RE::SendHUDMessage::ShowHUDMessage("InGamePatcher VR: SkyrimVRTools not found - VR interactions disabled");
+			RE::SendHUDMessage::ShowHUDMessage("VR Editor: Skyrim VR Tools not found - VR interactions disabled");
 			spdlog::warn("Displayed user notification: SkyrimVRTools missing");
 		}
 
@@ -313,7 +313,7 @@ SKSEPluginLoad(const SKSE::LoadInterface *skse) {
 	SKSE::Init(skse);
 	SetupLog();
 
-	spdlog::info("InGamePatcher VR loading...");
+	spdlog::info("VR Editor loading...");
 	spdlog::info("Build timestamp: {} {}", VREDIT_BUILD_DATE, VREDIT_BUILD_TIME);
 	spdlog::info("Expected 3DUI interface version: {}", P3DUI::P3DUI_INTERFACE_VERSION);
 
@@ -360,6 +360,6 @@ SKSEPluginLoad(const SKSE::LoadInterface *skse) {
 		spdlog::warn("Papyrus interface not available - config native API disabled");
 	}
 
-	spdlog::info("InGamePatcher VR loaded successfully");
+	spdlog::info("VR Editor loaded successfully");
 	return true;
 }

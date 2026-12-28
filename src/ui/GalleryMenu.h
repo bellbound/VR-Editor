@@ -162,7 +162,7 @@ public:
         if (!m_menuSetup) {
             if (!MenuStateManager::GetSingleton()->EnsureGalleryMenuReady()) {
                 spdlog::error("GalleryMenu::Show - Failed to initialize menu");
-                RE::SendHUDMessage::ShowHUDMessage("[In-Game Patcher] Gallery menu failed to initialize");
+                RE::SendHUDMessage::ShowHUDMessage("VR Editor: Gallery menu failed to initialize");
                 return;
             }
         }

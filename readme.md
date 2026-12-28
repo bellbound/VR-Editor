@@ -136,8 +136,8 @@ Much of this functionality is also available through the wheel menu.
 
 - [Base Object Swapper](https://www.nexusmods.com/skyrimspecialedition/mods/60805)  
 - [Skyrim VR Tools](https://www.nexusmods.com/skyrimspecialedition/mods/27782)  
-- [Address Library for VR](https://www.nexusmods.com/skyrimspecialedition/mods/58101)  
-- [3DUI](https://www.nexusmods.com/skyrimspecialedition/mods/169497)  
+- [Address Library for VR](https://www.nexusmods.com/skyrimspecialedition/mods/58101) 0.250 or newer  
+- [3DUI](https://www.nexusmods.com/skyrimspecialedition/mods/169497) 0.10.13 or newer  
 - [Skyrim VR ESL Support](https://www.nexusmods.com/skyrimspecialedition/mods/106712)
 
 ---
