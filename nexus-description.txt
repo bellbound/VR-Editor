@@ -90,7 +90,7 @@ Everything you change is saved with your game and is still there the next time y
 [color=#ffe599][size=4][b]Safety & Compatibility[/b][/size][/color]
 [size=4]This is an SKSE mod, so it can be installed or uninstalled at any point in a playthrough. Objects you already changed stay as they are, because they live in your save and in the generated INI files.
 
-It is compatible with the vast majority of mods, including Spell Bender VR. Mods that rewrite every projectile at the engine level may not get along with it. Quick Mod Menu NG uses the right thumbstick press too, but leaves it to VR Editor in edit mode. There are no known incompatibilities - please let me know if you find one.[/size]
+It is compatible with the vast majority of mods, including Spell Bender VR. Mods that rewrite every projectile at the engine level may not get along with it. There are no other known incompatibilities - please let me know if you find one.[/size]
 
 
 [center][color=#ffd966][size=5][b]BETA[/b][/size][/color][/center]
